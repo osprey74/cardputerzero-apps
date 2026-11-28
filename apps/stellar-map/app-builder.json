@@ -1,9 +1,9 @@
 {
   "package_name": "stellar-map",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "app_name": "Stellar Map",
   "bin_name": "stellar-map",
-  "description": "App16 offline planetarium (star map). Python sidecar + framebuffer UI, 320x170.",
+  "description": "App16 offline planetarium (star map). Python sidecar + framebuffer UI, 320x170 + HDMI fullscreen planetarium.",
   "runtime": "legacy-deb-only",
   "caps": ["keyboard", "filesystem"]
 }

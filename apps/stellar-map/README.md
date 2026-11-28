@@ -84,7 +84,8 @@ python tools/render_catalog.py --shape square --no-aa
 | `D` | DSO（深宇宙天体）表示 ON/OFF（既定 ON） |
 | `P` | 惑星・月の名前 表示 ON/OFF（既定 ON） |
 | `C` | 星座名 表示 ON/OFF（既定 OFF・低解像度での混雑回避） |
-| `S` | スクリーンショット PNG 保存（`STELLAR_SHOTS_DIR` → `$HOME/stellar_shots`） |
+| `S` | スクリーンショット PNG 保存（`STELLAR_SHOTS_DIR` → `$HOME/stellar_shots`。HDMI 出力中は HDMI の絵も `_hdmi.png` で保存） |
+| `H` | キー一覧とデータの出典を表示（`H` か `Esc` で閉じる。HDMI 出力中は HDMI 側に出す。`ui_fb` のみ） |
 | `Q` | 終了（`ui_fb` のみ。標準ランチャーの ESC 長押しでも終了できる） |
 
 ## Chain Encoder 操作（星座 / 惑星・月 のリスト・拡大表示）
@@ -125,10 +126,28 @@ Chain Encoder が無くてもキーボードで同じ状態遷移ができる（
 | --- | --- |
 | `Enter` | 一段深く（星座盤→星座リスト / リスト→拡大表示） |
 | `Tab` | 星座盤→惑星・月・1等星リスト |
-| `↑` / `↓` | リストでカーソル移動 / 拡大表示で拡大・縮小（↑=拡大）。CardputerZero では `fn`＋`F` / `fn`＋`X` |
+| `↑` / `↓` | リストでカーソル移動 / 拡大表示で拡大・縮小（↑=拡大）。CardputerZero では `F` / `X` の単独押し（`fn`＋`F` / `fn`＋`X` でも可） |
 | `Esc` | 一段戻る（拡大→リスト→星座盤） |
 
 レイヤトグル `L`/`D`/`P`/`C`・スクショ `S` はどちらの運用でも有効。
+
+## HDMI 出力（0.1.7）
+
+HDMI にモニタをつなぐと、自動で大画面の詳細表示に切り替わる（外すと元に戻る）。
+
+- **HDMI**: 1920×1080 の全天図（5.5 等まで・色指数で色分け・明るい星の固有名・星座名（ラテン語）・
+  惑星・月・Messier 天体）と、日時・観測地・惑星表・キー一覧の情報パネル。向きは固定（既定は南が下＝
+  南を向いて見上げた向き・`--hdmi-heading`）で、本体の方位では回さない。リスト・拡大表示・キー一覧も
+  HDMI 側に大きく出す（拡大表示も固定の向き）
+- **LCD**: 簡易ステータス（日時・観測地・GNSS・方位・月と惑星の数・今の操作の案内）
+- 全天図は `--hdmi-interval`（既定 30 秒）ごとと、レイヤ切替・観測地の変化のときに描き直す
+- 仕組み: UI が `/sys/class/drm/card*-HDMI-A-*/status` を約 1 秒ごとに確認し、つながるとサイドカーへ
+  `hdmi on W H` を送る。サイドカーは `"kind":"hdmi"` の詳細 Scene（`shared/star_catalog/scene_hdmi.py`）を
+  別の行で出す。工場出荷イメージは HDMI 側で Raspberry Pi OS のデスクトップ（labwc）が動いていて
+  `/dev/fb1` へ書いても出ないため、デスクトップ上に GTK3 の全画面ウィンドウ（`ui_fb/hdmi_window.py`）を
+  開いて描く。デスクトップが無い環境では `/dev/fb1`（vc4drmfb）へ直接描く。`STELLAR_HDMI=0` で無効
+- PC での確認: `python sidecar/stellar_sidecar.py --hdmi 1920x1080 --gnss off < /dev/null | python tools/render_scene.py --hdmi --out hdmi.png`
+  （`--status` で LCD 簡易ステータス、`--keys` でキー一覧）
 
 方位は地磁気（BMM150）で自機の向きを画面上に固定（方式A）。個体・取付依存の較正／姿勢
 オフセットは `~/.config/cardputerzero/stellar_map.json`（例 `config/stellar_map.json.example`＝CoreS3 経由／
@@ -249,4 +268,4 @@ sudo apt install   ./apps/stellar-map/dist-cz/stellar-map_*.deb
 | SDL2 UI（`ui`・Rust） | ✅ uConsole で動作確認済み（CardputerZero の LCD には出ない） |
 | 内蔵 BMM150 による方位追従 | ✅ 実機で確認（2026-11-17・`calib_iio.py` で 3D 較正・傾き補正あり・ずれ 4〜5° 程度） |
 | GNSS による観測地と時刻 | ✅ 実機で確認（2026-11-17・Cap LoRa-1262・`shared/gnss_at6668`） |
-| HDMI 切替 | ⬜ 未対応 |
+| HDMI 切替 | ✅ 実機で確認（2026-11-28・0.1.7・自動切替／抜き差しへの追従／リスト・拡大・キー一覧の HDMI 表示） |

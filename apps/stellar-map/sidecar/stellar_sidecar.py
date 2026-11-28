@@ -27,6 +27,11 @@ JSON 設定ファイル（既定 ~/.config/cardputerzero/stellar_map.json）に�
 CLI 引数が設定ファイルを上書きする。例は config/stellar_map.json.example。
 
 出力は JSON Lines（1 フレーム=1 行）。UI 側は行単位で読み最新フレームを描く。
+
+HDMI 出力（App16 HDMI フルスクリーンモード）:
+  UI が HDMI の接続を検出すると stdin に `hdmi on 1920 1080` を送る。以後、通常の LCD 用
+  フレームに加えて `"kind":"hdmi"` の詳細 Scene を --hdmi-interval 秒ごと（観測地が変わった
+  ときは即時）に別の行で出す。`hdmi off` で止める。PC での確認は `--hdmi 1920x1080`。
 """
 from __future__ import annotations
 
@@ -45,9 +50,10 @@ for p in (_REPO, os.path.join(_APP, "tools")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from shared.star_catalog import (build_list_scene, build_plist_scene,  # noqa: E402
-                                 build_pzoom_scene, build_scene, build_zoom_scene,
-                                 compute_sky, julian_date, load_catalog,
+from shared.star_catalog import (build_hdmi_scene, build_list_scene,  # noqa: E402
+                                 build_plist_scene, build_pzoom_scene, build_scene,
+                                 build_zoom_scene, compute_sky, compute_sky_hdmi,
+                                 julian_date, load_catalog,
                                  load_constellation_groups, load_constellation_lines,
                                  load_constellation_names, load_dso, lst_deg,
                                  radec_to_altaz)
@@ -80,7 +86,8 @@ _CFG_KEYS = {"lat", "lon", "tz", "mag_view", "mag_port", "declination", "mirror_
              "mag_offset_x", "mag_offset_y", "mag_offset_z",
              "mag_span_x", "mag_span_y", "mag_span_z",
              "mag_ellipsoid_offset", "mag_ellipsoid_matrix",
-             "mag_source", "iio_mag_signs", "iio_acc_signs", "ephem", "gnss"}
+             "mag_source", "iio_mag_signs", "iio_acc_signs", "ephem", "gnss",
+             "hdmi_interval", "hdmi_mag", "hdmi_heading"}
 
 
 def _load_config(argv) -> tuple[dict, str]:
@@ -310,6 +317,7 @@ class StdinNav:
         import collections
         self._q = collections.deque()
         self._lock = threading.Lock()
+        self.hdmi = None                        # HDMI の出力先 (w, h)。None なら出さない
         self._t = threading.Thread(target=self._run, name="stdin-nav", daemon=True)
         self._t.start()
 
@@ -320,6 +328,9 @@ class StdinNav:
                 if line == "":
                     break                       # EOF
                 ev = line.strip().lower()
+                if ev.startswith("hdmi"):           # "hdmi on W H" / "hdmi off"
+                    self.hdmi = _parse_hdmi_cmd(ev)
+                    continue
                 if ev:
                     with self._lock:
                         self._q.append(ev)
@@ -331,6 +342,31 @@ class StdinNav:
             out = list(self._q)
             self._q.clear()
         return out
+
+
+def _parse_hdmi_cmd(ev: str):
+    """`hdmi on 1920 1080` → (1920, 1080)、`hdmi off` や不正な値 → None。"""
+    parts = ev.split()
+    if len(parts) >= 4 and parts[1] == "on":
+        try:
+            w, h = int(parts[2]), int(parts[3])
+        except ValueError:
+            return None
+        if 320 <= w <= 7680 and 240 <= h <= 4320:
+            return (w, h)
+    return None
+
+
+def build_hdmi_frame(args, cat, lines, dsos, dso_names, cnames, bcache, size) -> dict:
+    """HDMI 用の詳細 Scene を組む（向きは固定・本体の方位では回さない）。"""
+    dt_local = datetime.fromisoformat(args.dt) if args.dt else _now_local()
+    sky = compute_sky_hdmi(dt_local, args.tz, args.lat, args.lon, cat=cat, lines=lines,
+                           dsos=dsos, dso_names=dso_names, cnames=cnames,
+                           mag_view=args.hdmi_mag)
+    bodies = _get_bodies(args, bcache, dt_local)
+    return build_hdmi_scene(dt_local, args.tz, args.lat, args.lon, sky=sky, bodies=bodies,
+                            w=size[0], h=size[1], mirror_ew=args.mirror_ew,
+                            heading=args.hdmi_heading, mag_view=args.hdmi_mag)
 
 
 def _apply_nav(state, ev, n, m):
@@ -455,8 +491,13 @@ def build_frame(args, cat, lines, dsos, cnames, groups, bstars, hsrc, bcache, sc
             state["mode"] = "PLIST"
 
     mode = state["mode"]
-    heading = hsrc.heading() if hsrc is not None else None
-    heading = heading if heading is not None else 0.0
+    if nav is not None and nav.hdmi is not None:
+        # HDMI 出力中、拡大表示は HDMI に出る。モニタは本体の向きと関係ないので、HDMI の全天図と
+        # 同じ固定の向きにする（方位の細かな揺れで星がぶれるのを防ぐ）
+        heading = args.hdmi_heading
+    else:
+        heading = hsrc.heading() if hsrc is not None else None
+        heading = heading if heading is not None else 0.0
     if mode == "LIST":
         return build_list_scene(groups, state["cursor"], dt_local, args.tz,
                                 args.lat, args.lon)
@@ -575,6 +616,14 @@ def main() -> None:
     ap.add_argument("--mag-span-y", type=float, default=1.0, help="360deg y 半スパン(soft-iron)")
     ap.add_argument("--mag-offset-z", type=float, default=0.0, help="ハードアイアン中心 z（傾き補正用・3D較正）")
     ap.add_argument("--mag-span-z", type=float, default=None, help="3D z 半スパン（未指定は x/y 平均）")
+    ap.add_argument("--hdmi", default=None, metavar="WxH",
+                    help="HDMI 用の詳細 Scene を最初から出す（PC 確認用・例 1920x1080）。"
+                         "実機では UI が HDMI の接続を検出して stdin で指示する")
+    ap.add_argument("--hdmi-interval", type=float, default=30.0,
+                    help="HDMI 用 Scene の再計算間隔[秒]（1 枚の描画に約 0.7 秒かかるため長め）")
+    ap.add_argument("--hdmi-mag", type=float, default=5.5, help="HDMI 表示の限界等級")
+    ap.add_argument("--hdmi-heading", type=float, default=180.0,
+                    help="HDMI 表示で画面下に置く方位[deg]（既定 180＝南を向いて見上げた向き）")
     ap.add_argument("--config", default=_DEFAULT_CFG,
                     help=f"個体設定 JSON（既定 {_DEFAULT_CFG}）。CLI 引数がこれを上書き")
     # 設定ファイルの値を argparse の既定に流し込む（＝CLI 未指定なら設定値、指定あれば CLI 優先）。
@@ -590,7 +639,7 @@ def main() -> None:
     cnames = load_constellation_names(args.data, cat)
     groups = load_constellation_groups(args.data, cat)
     bstars = _bright_star_catalog(cat, groups)   # 1 等星（リストに追加・星座所属付き）
-    dsos, _n, _m = load_dso(args.data)
+    dsos, dso_names, _m = load_dso(args.data)
 
     # 標準ランチャーは ESC 長押しでプロセスグループへ SIGTERM を送る。後始末（GNSS 用に
     # 入れた 5V 出力を戻す等）が必ず走るよう、SIGTERM／SIGHUP を通常終了に変換する。
@@ -612,13 +661,30 @@ def main() -> None:
              "pcursor": 0, "pselected": 0, "prot": 0,               # 惑星/月（青）
              "pzoom": 1.0, "pzrot": 0}                              # 惑星拡大の拡縮
     nav = StdinNav()   # UI（キーボード）からの操作を stdin で受ける（CZ 単体対応）
+    if args.hdmi:
+        nav.hdmi = _parse_hdmi_cmd("hdmi on " + args.hdmi.lower().replace("x", " "))
+    hcache: dict = {"t": None, "key": None}      # HDMI 用 Scene を最後に出した時刻と条件
     try:
         def one_frame():
             gmeta = apply_gnss(args, gsrc, loc, scache, bcache)
             frame = build_frame(args, cat, lines, dsos, cnames, groups, bstars,
                                 hsrc, bcache, scache, state, nav)
             frame.setdefault("meta", {})["gnss"] = gmeta
-            return json.dumps(frame, separators=(",", ":")) + "\n"
+            out = json.dumps(frame, separators=(",", ":")) + "\n"
+            size = nav.hdmi
+            if size is not None:
+                key = (size, round(args.lat, 3), round(args.lon, 3))
+                now = time.monotonic()
+                if (hcache["key"] != key or hcache["t"] is None
+                        or now - hcache["t"] >= args.hdmi_interval):
+                    hframe = build_hdmi_frame(args, cat, lines, dsos, dso_names, cnames,
+                                              bcache, size)
+                    hframe["meta"]["gnss"] = gmeta
+                    out += json.dumps(hframe, separators=(",", ":")) + "\n"
+                    hcache["t"], hcache["key"] = now, key
+            else:
+                hcache["key"] = None              # 次に on になったら即座に出す
+            return out
 
         if args.interval and args.interval > 0:
             while True:

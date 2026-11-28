@@ -288,7 +288,7 @@ def build_list_scene(groups, cursor, dt_local, tz, lat, lon, *,
     else:
         labels.append([6, top, "(no data)", *COL_LIST_DIM])
         sel = ""
-    labels.append([6, H - 10, "RED:back  turn:move  BLUE:zoom", *COL_HINT])
+    labels.append([6, H - 10, "Enter:zoom F/X:move Tab:planets Esc:back", *COL_HINT])
     return {"w": W, "h": H, "chrome": _empty_chrome(),
             "lines": [], "line_color": COL_LINE, "dso": [],
             "cnames": [], "cname_color": COL_CNAME, "points": [], "crosses": [],
@@ -355,7 +355,7 @@ def build_zoom_scene(group, cat, dt_local, tz, lat, lon, *,
 
     name = group.get("latin") or group["name"] or group["iau"]
     labels = [[6, 3, "%s %s" % (group["iau"], name), *COL_LIST_HDR],
-              [6, H - 10, "BLUE:back to list", *COL_HINT]]
+              [6, H - 10, "F/X:scale  Esc:back to list", *COL_HINT]]
     if len(pts) < 2:
         return {"w": W, "h": H, "chrome": _empty_chrome(),
                 "lines": [], "line_color": COL_LINE, "dso": [],
@@ -418,7 +418,7 @@ def build_plist_scene(bodies_list, cursor, dt_local, tz, lat, lon, *,
     else:
         labels.append([6, top, "(planets unavailable)", *COL_LIST_DIM])
         sel = ""
-    labels.append([6, H - 10, "BLUE:back  turn:move  RED:zoom", *COL_HINT])
+    labels.append([6, H - 10, "Enter:zoom F/X:move Tab:constel Esc:back", *COL_HINT])
     return {"w": W, "h": H, "chrome": _empty_chrome(),
             "lines": [], "line_color": COL_LINE, "dso": [],
             "cnames": [], "cname_color": COL_CNAME, "points": [], "crosses": [],
@@ -439,7 +439,7 @@ def build_pzoom_scene(body, cat, dt_local, tz, lat, lon, *,
     lst = _lst_for(dt_local, tz, lon)
     name = body["name"]
     labels = [[6, 3, name, *COL_LIST_HDR],
-              [6, H - 10, "RED:back to list", *COL_HINT]]
+              [6, H - 10, "F/X:scale  Esc:back to list", *COL_HINT]]
     bx, by = altaz_to_plot_xy(body["alt"], body["az"], CX, CY, R, mirror_ew, heading)
 
     def tf(x, y):

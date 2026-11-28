@@ -40,7 +40,7 @@ M5Stack CardputerZero 向けに開発するアプリ群のモノレポ。方針�
 | 13 | `tester` | ★★★★☆ | INA226 DC 電圧/電流テスター (Grove I2C) | ほぼ未着手 |
 | 14 | `qr-toolkit` | ★★★★☆ | IMX219 カメラによる QR 読取・解析・構造学習（標準版限定） | 未着手（フォルダ未作成） |
 | 15 | `ncir_thermometer` | ★★★☆☆ | MLX90614 非接触温度センサ（CoreS3 の Port A に挿し USB で受信 / 業務点検・PC サーマル・料理補助） | 0.2.0 実装済み・Python・実機で CoreS3 経由の表示を確認（2026-11-28） |
-| 16 | `stellar-map` | ★★★☆☆ | オフライン星座盤（Skyfield＋HYG／内蔵 RTC・GNSS・NTP／HDMI プラネタリウム） | 0.1.6 実装済み・Python・実機で動作確認 |
+| 16 | `stellar-map` | ★★★☆☆ | オフライン星座盤（Skyfield＋HYG／内蔵 RTC・GNSS・NTP／HDMI プラネタリウム） | 0.1.7 実装済み・Python・実機で動作確認（HDMI 自動切替 2026-11-28） |
 
 ## 想定リポジトリ構成
 
@@ -65,7 +65,7 @@ cardputerzero-apps/
 │   ├── lan-scanner/             # App11 0.1.1（Python・data/oui.tsv.gz）
 │   ├── tester/                  # App13
 │   ├── ncir_thermometer/        # App15 0.2.0（Python・fb UI。PC 用 PoC thermometer_poc.py も残す）
-│   └── stellar-map/             # App16 0.1.6（Python サイドカー＋fb UI）
+│   └── stellar-map/             # App16 0.1.7（Python サイドカー＋fb UI＋HDMI 表示）
 ├── shared/
 │   ├── fb_ui/                   # /dev/fb0 直描画・evdev 入力の共通 UI（Python）
 │   ├── gnss_at6668/             # GNSS ドライバ（Cap／Grove の 5V 制御・NMEA RMC/GGA/GSA/GSV）

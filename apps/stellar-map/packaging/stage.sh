@@ -5,6 +5,7 @@
 # インストール配置（launcher.sh の PYTHONPATH/STELLAR_SIDECAR と整合）:
 #   $PREFIX/bin/stellar-map                         起動ラッパー
 #   $PREFIX/lib/stellar-map/ui_fb/stellar_fb.py     フレームバッファ UI（既定）
+#   $PREFIX/lib/stellar-map/ui_fb/hdmi_window.py    HDMI 接続時の全画面ウィンドウ（GTK3・デスクトップ上）
 #   $PREFIX/lib/stellar-map/tools/render_scene.py   Scene 描画（UI が共用）
 #   $PREFIX/lib/stellar-map/sidecar/*.py            サイドカー（_APP/data=既定データ）
 #   $PREFIX/lib/stellar-map/data/*                  カタログ（stars.bin 等・raw は含めない）
@@ -18,6 +19,7 @@ set -euo pipefail
 LIB="$STAGE$INSTALL_PREFIX/lib/$PKG_NAME"
 
 install -D -m 0755 ui_fb/stellar_fb.py         "$LIB/ui_fb/stellar_fb.py"
+install -D -m 0755 ui_fb/hdmi_window.py        "$LIB/ui_fb/hdmi_window.py"
 install -D -m 0644 tools/render_scene.py       "$LIB/tools/render_scene.py"
 install -D -m 0755 sidecar/stellar_sidecar.py  "$LIB/sidecar/stellar_sidecar.py"
 install -D -m 0644 sidecar/heading_source.py   "$LIB/sidecar/heading_source.py"
