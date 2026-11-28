@@ -22,18 +22,53 @@ CX, CY, R = 85, 85, 80
 # 配色（osprey74・[r,g,b]）。実機描画は四角＋AA無しが最良（HANDOFF §App16 決定）。
 COL_DIR = [255, 165, 0]
 COL_HORIZON = [60, 66, 70]
-COL_LINE = [40, 90, 110]
+COL_LINE = [30, 70, 88]         # 星座線（暗い星より目立たないよう控えめ・2026-11-28 調整）
 COL_CNAME = [120, 130, 110]     # 星座名ラベル（くすんだ黄緑灰・控えめ）
-COL_DSO = [200, 120, 200]
+COL_DSO = [140, 85, 140]        # DSO（星と紛れない程度に暗く・LCD は Messier のみ）
 COL_PLANET = [255, 215, 120]
 COL_MOON = [225, 225, 205]
-COL_STAR1 = [255, 255, 255]     # 1 等星
-COL_STAR2 = [150, 220, 255]     # 2 等星
-COL_STAR3 = [110, 140, 180]     # 3 等以下
+COL_STAR1 = [255, 255, 255]     # 1 等星（3×3）
+COL_STAR2 = [150, 220, 255]     # 2 等星（2×2）
+COL_STAR3 = [120, 150, 195]     # 3 等星（1 画素・≦3.5 等）
+COL_STAR4 = [70, 90, 120]       # それより暗い星（1 画素）
+
+# 文字の大きさの目安（render_scene の小さい文字＝9px の等幅フォント）。重なり判定に使う。
+_CH_W, _CH_H = 6, 10
 
 
 def _star_color(mag: float):
-    return COL_STAR1 if mag <= 1.5 else COL_STAR2 if mag <= 2.5 else COL_STAR3
+    if mag <= 1.5:
+        return COL_STAR1
+    if mag <= 2.5:
+        return COL_STAR2
+    return COL_STAR3 if mag <= 3.5 else COL_STAR4
+
+
+def _is_messier(name) -> bool:
+    return bool(name) and name[0] == "M" and name[1:].isdigit()
+
+
+def messier_only(dsos, names):
+    """DSO から Messier 天体だけを残す（LCD は小さいので数を絞る）。names は load_dso の名前表。"""
+    return [o for i, o in enumerate(dsos) if _is_messier((names or {}).get(str(i)))]
+
+
+class _LabelBoxes:
+    """LCD のラベル重なり除け（置いた矩形と交わるラベルは出さない）。"""
+
+    def __init__(self, x1=W, y1=H):
+        self.x1, self.y1 = x1, y1
+        self.boxes = []
+
+    def add(self, x, y, text) -> bool:
+        b = (x, y, x + len(text) * _CH_W, y + _CH_H)
+        if b[0] < 0 or b[1] < 0 or b[2] > self.x1 or b[3] > self.y1:
+            return False
+        for o in self.boxes:
+            if not (b[2] <= o[0] or b[0] >= o[2] or b[3] <= o[1] or b[1] >= o[3]):
+                return False
+        self.boxes.append(b)
+        return True
 
 
 def _star_side(mag: float) -> int:
@@ -131,11 +166,17 @@ def build_scene(dt_local, tz: float, lat: float, lon: float, *,
         x, y = proj_altaz(alt, az)
         dso_pts.append([x, y, 2, *COL_DSO])
 
-    # 星座名ラベル（UI トグル用・独立配列）。[x, y, text]。
-    clabels = []
-    for alt, az, label in sky.get("cnames", []):
-        x, y = proj_altaz(alt, az)
-        clabels.append([x, y, label])
+    # 方位ラベルは地平線 (alt=0) 上の各基本方位を投影して置く。こうすると
+    # heading 回転・mirror_ew を投影側と同一ロジックで自動追従できる。円の外側に置くと
+    # 上下が画面からはみ出すので、全天図の領域（左 170×170）の内側に収める。
+    boxes = _LabelBoxes(x1=CX + R + 5)            # ラベルは全天図の領域だけ（右は情報パネル）
+    chrome_dirs = []
+    for t, az in (("N", 0.0), ("E", 90.0), ("S", 180.0), ("W", 270.0)):
+        x, y = altaz_to_plot_xy(0.0, az, CX, CY, R + 3, mirror_ew, heading)
+        dx = min(max(round(x) - 3, 0), CX + R + 5 - _CH_W)
+        dy = min(max(round(y) - 5, 0), H - _CH_H)
+        chrome_dirs.append([dx, dy, t])
+        boxes.boxes.append((dx - 1, dy, dx + _CH_W + 1, dy + _CH_H))
 
     # points: [x, y, side, r, g, b]。恒星→惑星→月（後ほど上に載る）。
     points = []
@@ -143,9 +184,20 @@ def build_scene(dt_local, tz: float, lat: float, lon: float, *,
         x, y = proj_altaz(alt, az)
         points.append([x, y, side, *col])
 
+    # 惑星・月のラベルは最優先。右上→左上→右下→左下の順に空いている場所へ置き、
+    # どこも埋まっていれば右上に重ねて置く（名前が消えるより良い）。
     labels = []
     planets_n = 0
     moon_meta = None
+
+    def body_label(x, y, name, col):
+        w = len(name) * _CH_W
+        for lx, ly in ((x + 3, y - 4), (x - 3 - w, y - 4), (x + 3, y + 2), (x - 3 - w, y + 2)):
+            if boxes.add(lx, ly, name):
+                labels.append([lx, ly, name, *col])
+                return
+        labels.append([x + 3, y - 4, name, *col])
+
     if bodies:
         for p in bodies.get("planets", []):
             if p["alt"] < 0:
@@ -154,21 +206,23 @@ def build_scene(dt_local, tz: float, lat: float, lon: float, *,
             x, y = proj_altaz(p["alt"], p["az"])
             side = max(2, _star_side(p["mag"]))
             points.append([x, y, side, *COL_PLANET])
-            labels.append([x + 3, y - 4, p["name"], *COL_PLANET])
+            body_label(x, y, p["name"], COL_PLANET)
         mo = bodies.get("moon")
         if mo:
             moon_meta = {"frac": mo["frac"], "waxing": mo["waxing"], "phase": mo["phase"]}
             if mo["alt"] >= 0:
                 x, y = proj_altaz(mo["alt"], mo["az"])
                 points.append([x, y, 3, *COL_MOON])
-                labels.append([x + 3, y - 4, "Moon", *COL_MOON])
+                body_label(x, y, "Moon", COL_MOON)
 
-    # 方位ラベルは地平線 (alt=0) 上の各基本方位を投影して置く。こうすると
-    # heading 回転・mirror_ew を投影側と同一ロジックで自動追従できる。
-    chrome_dirs = []
-    for t, az in (("N", 0.0), ("E", 90.0), ("S", 180.0), ("W", 270.0)):
-        x, y = altaz_to_plot_xy(0.0, az, CX, CY, R + 3, mirror_ew, heading)
-        chrome_dirs.append([round(x) - 3, round(y) - 5, t])
+    # 星座名ラベル（UI トグル用・独立配列）。[x, y, text]。重心に中央寄せし、
+    # 惑星・月・方角・他の星座名と重なるものは出さない。
+    clabels = []
+    for alt, az, label in sky.get("cnames", []):
+        x, y = proj_altaz(alt, az)
+        lx, ly = x - len(label) * _CH_W // 2, y - _CH_H // 2
+        if boxes.add(lx, ly, label):
+            clabels.append([lx, ly, label])
 
     return {
         "w": W, "h": H,

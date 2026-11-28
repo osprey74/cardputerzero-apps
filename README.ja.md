@@ -67,7 +67,7 @@ Cap A と Cap B は同じ上部スロットを使うため同時装着不可。C
 | 13 | `tester` | ★★★★☆ | INA226（Grove I2C） | DC 電圧・電流テスター | 予定 |
 | 14 | `qr-toolkit` | ★★★★☆ | 本体カメラ（標準版） | QR コードの読み取りと構造の解析 | 予定 |
 | 15 | [`ncir_thermometer`](./apps/ncir_thermometer/) | ★★★☆☆ | MLX90614（CoreS3 の Port A に挿し USB で受信） | 非接触温度計 | **v0.2.0** |
-| 16 | [`stellar-map`](./apps/stellar-map/) | ★★★☆☆ | 本体内蔵（GNSS は任意） | 惑星・月も表示するオフライン星座盤 | **v0.1.7** |
+| 16 | [`stellar-map`](./apps/stellar-map/) | ★★★☆☆ | 本体内蔵（GNSS は任意） | 惑星・月も表示するオフライン星座盤 | **v0.1.8** |
 
 App 12 は App 10 に統合しました。各アプリの機能チェックリストは [HANDOFF §3](./HANDOFF_cardputerzero.md#3-アプリ開発仕様) を参照してください。
 
@@ -105,7 +105,7 @@ cardputerzero-apps/
 │   ├── lan-scanner/             # App 11  v0.1.1
 │   ├── tester/                  # App 13
 │   ├── ncir_thermometer/        # App 15  v0.2.0
-│   └── stellar-map/             # App 16  v0.1.7
+│   └── stellar-map/             # App 16  v0.1.8
 ├── shared/
 │   ├── fb_ui/                   # フレームバッファ UI と evdev のキー入力（Python）
 │   ├── gnss_at6668/             # GNSS ドライバ（Cap／Grove の 5V 制御・NMEA の RMC/GGA/GSA/GSV）

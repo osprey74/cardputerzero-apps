@@ -81,7 +81,7 @@ python tools/render_catalog.py --shape square --no-aa
 | キー | 動作 |
 | --- | --- |
 | `L` | 星座線 表示 ON/OFF（既定 ON） |
-| `D` | DSO（深宇宙天体）表示 ON/OFF（既定 ON） |
+| `D` | DSO（深宇宙天体）表示 ON/OFF（既定 ON・LCD は Messier 天体のみ） |
 | `P` | 惑星・月の名前 表示 ON/OFF（既定 ON） |
 | `C` | 星座名 表示 ON/OFF（既定 OFF・低解像度での混雑回避） |
 | `S` | スクリーンショット PNG 保存（`STELLAR_SHOTS_DIR` → `$HOME/stellar_shots`。HDMI 出力中は HDMI の絵も `_hdmi.png` で保存） |
@@ -269,3 +269,4 @@ sudo apt install   ./apps/stellar-map/dist-cz/stellar-map_*.deb
 | 内蔵 BMM150 による方位追従 | ✅ 実機で確認（2026-11-17・`calib_iio.py` で 3D 較正・傾き補正あり・ずれ 4〜5° 程度） |
 | GNSS による観測地と時刻 | ✅ 実機で確認（2026-11-17・Cap LoRa-1262・`shared/gnss_at6668`） |
 | HDMI 切替 | ✅ 実機で確認（2026-11-28・0.1.7・自動切替／抜き差しへの追従／リスト・拡大・キー一覧の HDMI 表示） |
+| LCD の明るさとラベル | ✅ 実機で調整（2026-11-28・0.1.8・暗い星／星座線／DSO の色を抑える・DSO は Messier 天体のみ・ラベルの重なり除け） |

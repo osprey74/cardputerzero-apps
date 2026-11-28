@@ -57,6 +57,7 @@ from shared.star_catalog import (build_hdmi_scene, build_list_scene,  # noqa: E4
                                  load_constellation_groups, load_constellation_lines,
                                  load_constellation_names, load_dso, lst_deg,
                                  radec_to_altaz)
+from shared.star_catalog.scene import messier_only  # noqa: E402
 
 
 # GNSS から時刻が取れているときの UTC 供給元と時差（make_gnss が設定する）。
@@ -640,6 +641,7 @@ def main() -> None:
     groups = load_constellation_groups(args.data, cat)
     bstars = _bright_star_catalog(cat, groups)   # 1 等星（リストに追加・星座所属付き）
     dsos, dso_names, _m = load_dso(args.data)
+    lcd_dsos = messier_only(dsos, dso_names)     # LCD は小さいので Messier 天体だけ（HDMI は全部）
 
     # 標準ランチャーは ESC 長押しでプロセスグループへ SIGTERM を送る。後始末（GNSS 用に
     # 入れた 5V 出力を戻す等）が必ず走るよう、SIGTERM／SIGHUP を通常終了に変換する。
@@ -667,7 +669,7 @@ def main() -> None:
     try:
         def one_frame():
             gmeta = apply_gnss(args, gsrc, loc, scache, bcache)
-            frame = build_frame(args, cat, lines, dsos, cnames, groups, bstars,
+            frame = build_frame(args, cat, lines, lcd_dsos, cnames, groups, bstars,
                                 hsrc, bcache, scache, state, nav)
             frame.setdefault("meta", {})["gnss"] = gmeta
             out = json.dumps(frame, separators=(",", ":")) + "\n"

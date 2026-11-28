@@ -100,6 +100,23 @@ class TestHdmiScene(unittest.TestCase):
         self.assertFalse(pl.try_place(900, 540, "Far", 15))
 
 
+class TestLcdLabels(unittest.TestCase):
+    def test_label_boxes(self):
+        from shared.star_catalog.scene import _LabelBoxes
+        lb = _LabelBoxes(320, 170)
+        self.assertTrue(lb.add(10, 10, "Orion"))
+        self.assertFalse(lb.add(12, 12, "Lyra"))        # 重なりは置かない
+        self.assertTrue(lb.add(10, 30, "Lyra"))
+        self.assertFalse(lb.add(300, 10, "Andromeda"))  # 画面外にはみ出すものも置かない
+
+    def test_messier_only(self):
+        from shared.star_catalog.scene import messier_only
+        dsos = ["a", "b", "c", "d"]
+        names = {"0": "M31", "1": "NGC869", "3": "M42"}
+        self.assertEqual(messier_only(dsos, names), ["a", "d"])
+        self.assertEqual(messier_only(dsos, None), [])
+
+
 class TestHdmiCommand(unittest.TestCase):
     def test_parse(self):
         from stellar_sidecar import _parse_hdmi_cmd
