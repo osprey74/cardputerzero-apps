@@ -1,0 +1,9 @@
+#!/bin/sh
+# postinst — 表示・入力・USB シリアル（CoreS3 の /dev/ttyACM*）へのアクセス権を付与。
+set -e
+for grp in video input render dialout plugdev; do
+    if getent group "$grp" >/dev/null 2>&1 && id -u pi >/dev/null 2>&1; then
+        usermod -aG "$grp" pi || true
+    fi
+done
+exit 0

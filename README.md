@@ -66,7 +66,7 @@ Cap A and Cap B share the same top-slot connector and cannot be mounted simultan
 | 11 | [`lan-scanner`](./apps/lan-scanner/) | ★★★★☆ | Built-in | Host discovery (ICMP + ARP), mDNS/DNS names, vendor lookup and TCP port check on the connected subnet | **v0.1.1** |
 | 13 | `tester` | ★★★★☆ | INA226 (Grove I2C) | DC voltage/current tester | Planned |
 | 14 | `qr-toolkit` | ★★★★☆ | Built-in camera (standard edition) | QR code reader and structure analyzer | Planned |
-| 15 | `ncir_thermometer` | ★★★☆☆ | MLX90614 + PaHUB (Grove) | Non-contact thermometer | Python PoC |
+| 15 | [`ncir_thermometer`](./apps/ncir_thermometer/) | ★★★☆☆ | MLX90614 (on CoreS3 Port A, via USB) | Non-contact thermometer | **v0.2.0** |
 | 16 | [`stellar-map`](./apps/stellar-map/) | ★★★☆☆ | Built-in (GNSS optional) | Offline star map with planets and the Moon | **v0.1.6** |
 
 App 12 was merged into App 10. Each app's full feature checklist is in [HANDOFF §3](./HANDOFF_cardputerzero.md#3-アプリ開発仕様).
@@ -104,11 +104,12 @@ cardputerzero-apps/
 │   ├── sdr-receiver/            # App 10  prototype
 │   ├── lan-scanner/             # App 11  v0.1.1
 │   ├── tester/                  # App 13
-│   ├── ncir_thermometer/        # App 15  Python PoC
+│   ├── ncir_thermometer/        # App 15  v0.2.0
 │   └── stellar-map/             # App 16  v0.1.6
 ├── shared/
 │   ├── fb_ui/                   # framebuffer UI + evdev keyboard (Python)
 │   ├── gnss_at6668/             # GNSS driver: 5V power control for Cap/Grove, NMEA RMC/GGA/GSA/GSV
+│   ├── mlx90614/                # NCIR readings received from CoreS3 (App 15)
 │   ├── star_catalog/            # star catalog and projection (App 16)
 │   ├── compass/                 # heading (BMM150 etc.)
 │   ├── cores3_bridge/           # USB CDC link to the CoreS3 front end

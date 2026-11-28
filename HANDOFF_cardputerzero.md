@@ -116,6 +116,8 @@
 | 2026-11-19 | **Cap LoRa-1262 の交換品が発送された**。M5Stack から SF Express International で発送したとの連絡があった（追跡番号は受領済み・到着待ち）（§9.1）。 |
 | 2026-11-19 | **App07 Wi-Fi アナライザーと App11 LAN スキャナーを実装（各 0.1.0・Python）**。言語は総司様の判断で Python（§2.7.6 に例外として記録）。画面とキー入力の共通部品 `shared/fb_ui/` を新設（`/dev/fb0` 直描画・evdev 直読み・Noto Sans CJK・PC や SSH から試せる `--headless`／`--script`）。Wi-Fi は `nmcli`（`pi` 権限で再スキャン可）で一覧・2.4GHz チャンネルマップ・信号グラフ（接続中は dBm を 1 秒ごと）・CSV 記録。LAN は標準ライブラリだけで ICMP＋ARP の発見・mDNS／DNS の名前・OUI のメーカー名・TCP 接続確認・JSON／CSV 保存と前回との差分。どちらも `apt` での追加導入なし。実機でヘッドレス実行し動作を確認、`.deb` を実機で生成して導入し、ランチャーから起動して動作を確認（総司確認）。CardputerZero のカーソルは Fn＋F/X/C/Z（↑↓→←）のため、`shared/fb_ui` で F/X/C/Z の単独押しもカーソルとして扱うよう変更し、LAN の 1〜1024 番のポート確認は A キーへ移した（0.1.1・実機で確認）。 |
 | 2026-11-19 | **App01 GPS ロガーを実装（0.1.0・Python）**。メーター（速度・距離・時間・平均・最高・獲得標高）・天球図（§3 App01 の分割ビュー仕様・衛星系 5 色・SNR でドットの大きさ）・軌跡・詳細の 4 画面と、測位待ちの画面。GPX 1.1 を 1 点ずつ追記し、閉じタグの無いファイルは次回起動時に修復。`shared/gnss_at6668` を 0.2.0 に拡張（GSV・GSA・速度・進行方向・`on_rmc`・`alive()`。テスト 11/11）。Grove の GPS ユニットの NMEA を 15 秒記録して形式を確認（総司様の許可を得て Grove の 5V を入れ、終了後に「切」へ戻した）。実機で疑似データの動作と `.deb` の生成・導入の試算（追加は 1 パッケージのみ）まで確認。導入後、ランチャーから起動して Grove の GPS で 3D 測位と移動速度の取得を確認し、終了後に 5V 出力と画面の明るさが元に戻ることも確かめた（総司確認）。 |
+| 2026-11-28 | **App15 NCIR 温度計を CardputerZero の画面アプリとして実装（0.2.0・Python）**。0.1.0 は PC 用の Rich TUI 版 PoC（`thermometer_poc.py`・残置）。センサーは本書の第一推奨どおり **CoreS3 の Port A に挿し、CoreS3 フロントエンドが USB CDC で送る `ncir` を受ける**（`shared/mlx90614/` の `CoreS3Source`）。画面は測定（判定色・HOLD・Min/Max/平均・超過回数・閾値バー）／グラフ（30 秒・5 分・30 分）／比較（測定点 8 点・1 点目との差）／プリセット（上限型と目標型・カスタムは編集して保存）。℃⇔℉・移動平均・CSV（`~/ncir_logs/`・1 秒 1 行）。実機で CoreS3（USB-A・USB Switch は Host）が `/dev/ttyACM0`（Espressif `303a:1001`）として認識され、6 秒間に 31 フレーム・すべて `ncir` 入りで受信できることを確認。実機で `.deb` を生成（導入の試算は追加 1 パッケージのみ・カメラ関連の変更なし）し、導入後にランチャーから起動して正常に表示されることを確認（総司確認）。⚠️ 途中で Port X（Grove）に NCIR を直結する方式を試み、**NCIR を Port X に挿したまま電源を入れたところ起動を繰り返した**（抜くと正常。その回のログでは I2C1 の 0x32・0x4F・0x68・0x55・0x10 がすべて読み取りエラー）。回路図 V0.6.1 p.10 では Port X は `GROVE_5V` が出ているときだけ U34 経由で本体につながる作りで、この現象は資料からは説明できず原因は未解明。Grove 直結の機能は削除した。 |
+| 2026-11-28 | **本体の回路図の参照を V0.6.1 に改め、0x4f を M5IOE1 と確定**。公式ページ（https://docs.m5stack.com/ja/CardputerZero）のリンク先は回路図 V0.6.1（2026-07-02）で、本書が参照していた V0.3 は旧版だった（§1.5・§1.6 の出典と、§9.1 の実機調査表・入力デバイス拡張の項目を更新）。I2C1 の 0x4f は IO エキスパンダ M5IOE1（公式ページのピン表・回路図 p.6）。 |
 
 ---
 
@@ -460,7 +462,7 @@ CardputerZero 内蔵の 46 キーマトリクスキーボードで周波数調�
 | PaHUB v2.1 | I2C 1→6ch MUX | （これは採用。ただし I2C アドレス衝突回避用であり UART 増設はできない） |
 
 > ⚠️ いずれの推奨策も実機・回路図での裏取りが必要。現時点で**追加ハード無しで確実に動くのはキーボード操作のみ**。
-> Grove(UART) と EXT(UART) の排他/独立、および Cap LoRa-1262 の G8/G9 I2C の CardputerZero での可否は、[CardputerZero 回路図 V0.3 PDF](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1243/C154-CardputerZERO_SCHE_PRJ_V0.3_20260430.pdf) の `G4_I2C/UART_SW` 結線確認と実機 `i2cdetect` で確定する。
+> Grove(UART) と EXT(UART) の排他/独立、および Cap LoRa-1262 の G8/G9 I2C の CardputerZero での可否は、[CardputerZero 回路図 V0.6.1 PDF](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1243/C154-CardputerZERO_SCH_V0.6.1_20260702.pdf)（公式ページ https://docs.m5stack.com/ja/CardputerZero のリンク先。従来参照していた V0.3 は旧版）の `G4_GROVE_SW` 結線確認と実機 `i2cdetect` で確定する。
 
 ---
 
@@ -544,7 +546,7 @@ CardputerZero（Raspberry Pi CM0 = Linux 機）と **M5Stack CoreS3（ESP32-S3 �
 - CoreS3 は AXP2101 電源管理・タッチ液晶・内蔵バッテリーを搭載。**現在値をタッチ液晶に表示しつつ USB で送信するハイブリッド UI** が可能。
 - 給電は CoreS3 自己給電（内蔵バッテリー / モバイルバッテリー）、CardputerZero は別途給電。**USB はデータ専用**とし給電競合を回避。
 
-> 出典: CardputerZero 回路図 P08（USBA "Only Output"、USBA+USBC_L 1A 制限、USBC_R/EXT_5VIN 同時給電禁止、GROVE_SW=L:UART/H:I2C1）／ Cap LoRa-1262 回路図（P1 の SDA/SCL が GP-02・PI4IOE5V6408・Grove に接続）／ [M5Stack CoreS3 公式](https://docs.m5stack.com/en/core/CoreS3)
+> 出典: CardputerZero 回路図（当初は旧版 V0.3 の P08 で読取。2026-11-28 に公式リンク先の [V0.6.1](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1243/C154-CardputerZERO_SCH_V0.6.1_20260702.pdf) p.10 で USBA "Only Output"・"USBA+USBC_L : Current Limit: 1A"・GROVE_SW=L:UART/H:I2C1 を確認。USBC_R/EXT_5VIN 同時給電禁止は V0.6.1 では未確認）／ Cap LoRa-1262 回路図（P1 の SDA/SCL が GP-02・PI4IOE5V6408・Grove に接続）／ [M5Stack CoreS3 公式](https://docs.m5stack.com/en/core/CoreS3)
 
 #### 1.6.1 確定構成例：CoreS3 入力フロントエンド（INA226 + Chain Encoder ×2）
 
@@ -3682,27 +3684,31 @@ Melexis **MLX90614** を搭載した M5Stack NCIR ユニットを使い、対象
 
 #### 機能一覧
 
+> 2026-11-28: 0.2.0（`apps/ncir_thermometer/src/ncir_thermometer.py`・Python・fb_ui）で以下の [x] を実装。
+> 受信は CoreS3 経由のみ。実機で CoreS3 からの受信と、`.deb` 導入後にランチャーから起動して正常に表示されることを確認（2026-11-28・総司確認）。
+> キーボード操作で、Chain Encoder 連携は未実装。値の保持（HOLD・Enter）を追加。
+
 **基本測定モード**
 
-- [ ] 物体温度 (T_obj) リアルタイム表示（デカ文字）
-- [ ] 環境温度 (T_amb) サブ表示（小文字、参考値）
-- [ ] 単位切替 (℃ / ℉)
-- [ ] Min / Max / 平均 保持（手動リセット可）
-- [ ] 数値の安定化（移動平均ウィンドウ可変）
+- [x] 物体温度 (T_obj) リアルタイム表示（デカ文字）
+- [x] 環境温度 (T_amb) サブ表示（小文字、参考値）
+- [x] 単位切替 (℃ / ℉)
+- [x] Min / Max / 平均 保持（手動リセット可）
+- [x] 数値の安定化（移動平均ウィンドウ可変・1／4／8／16 サンプル）
 
 **プリセット・閾値判定モード**
 
-- [ ] **業務プリセット**: CPU 70/80/90℃, GPU 75/85℃, サーバ機器 60/70℃ 等
-- [ ] **料理プリセット**: 油揚げ 180℃, 焼く 200℃, 湯 100℃, 冷蔵 5℃ 等
-- [ ] **カスタム閾値**: ユーザ定義の上限・下限値を保存（複数プリセット）
-- [ ] 閾値超過時の LCD 赤表示 + アラート音（任意）
-- [ ] 正常範囲時の緑表示
+- [x] **業務プリセット**: 0.2.0 の値は CPU 注意 80／超過 90℃・GPU 75／85℃・サーバ機器 60／70℃（当初案は CPU 70/80/90℃。判定は 2 段階にした）
+- [x] **料理プリセット**: 目標型（低い・適温・高い）で 揚げ油 180±10℃・焼く 200±20℃・湯 100±5℃。冷蔵は上限型 注意 5／超過 10℃
+- [x] **カスタム閾値**: 0.2.0 はカスタム 1 件（注意・超過を編集して設定ファイルに保存）。複数件は未対応
+- [x] 閾値超過時の LCD 赤表示（アラート音は未実装）
+- [x] 正常範囲時の緑表示
 
 **ログ・履歴モード**
 
-- [ ] 直近 30 秒 / 5 分 / 30 分の温度推移グラフ（LCD 折れ線、横軸スライディング）
-- [ ] CSV 保存 (`/mnt/sdcard/ncir_logs/YYYYMMDD_HHMM.csv`)
-- [ ] 複数測定点の比較（チェックポイント保存、最大 8 点）
+- [x] 直近 30 秒 / 5 分 / 30 分の温度推移グラフ（LCD 折れ線、横軸スライディング）
+- [x] CSV 保存（0.2.0 は `~/ncir_logs/YYYYMMDD_HHMM.csv`。`/mnt/sdcard` は CardputerZero に無いため変更。列は `time, timestamp_ms, t_obj_c, t_amb_c, preset, status`）
+- [x] 複数測定点の比較（チェックポイント保存、最大 8 点）
 
 **物理入力 (Chain Encoder 連携)**
 
@@ -3795,7 +3801,7 @@ print(f"Object: {t_obj_c:.2f}℃")
 - **App 13 (`tester`)**: 第一推奨経路では **CoreS3 Port A I2C バスを共有**（Hub Unit U006 で 1→3 受動分岐し INA226 と同居・MUX 不要）。電圧/電流/温度を CoreS3 が同一ループで読取り JSON 化、CardputerZero 側は USB CDC から両者を同時受信できるため、**「電子工作モニタ」モード** の統合実装が容易。代替（直結方式）時のみ PaHUB v2.1 CH0=INA226 / CH1=MLX90614 で共有
 - **`shared/cores3_bridge/`**: 第一推奨経路の USB CDC / JSON 受信ドライバ（App 13 / App 15 共通）
 - **`shared/pahub/`**: 代替経路（直結方式）の I2C MUX 制御ドライバ（App 13 と共通）
-- **`shared/mlx90614/`**: 本アプリ用 MLX90614 ドライバ（2 バックエンド: CoreS3 経由 = JSON フィールド読取 / PaHUB 直結 = `smbus2` + `pahub` CH1 enable）。将来 App 06 Edge AI のサーマル推論など、他アプリでの転用余地
+- **`shared/mlx90614/`**: 本アプリ用 MLX90614 の値の受信（2026-11-28 実装: CoreS3 経由 = USB CDC の JSON フィールド読取 `CoreS3Source`／PC 確認用の `DemoSource`。Port X 直結は採らない）。将来 App 06 Edge AI のサーマル推論など、他アプリでの転用余地
 
 #### ⚠️ 法的・倫理的注意事項
 
@@ -4139,7 +4145,7 @@ osprey74/cardputerzero-apps/
 │   ├── cores3_bridge/          # CoreS3 フロントエンド連携ドライバ (USB CDC / JSON 受信・パース)。input_encoder/ina226 のバックエンドとして使用
 │   ├── pahub/                  # PCA9548A I2C MUX 共通ドライバ (PaHUB v2.1)。直結方式の場合のみ使用
 │   ├── camera_imx219/          # IMX219 共通カメラドライバ [picamera2 ラッパー]
-│   ├── mlx90614/               # MLX90614 共通ドライバ。第一推奨=CoreS3 経由 (USB CDC JSON フィールド) / 代替=Grove I2C + PaHUB CH1 直結。バックエンド切替式
+│   ├── mlx90614/               # MLX90614 の値の受信（2026-11-28 実装）。CoreS3 経由 (USB CDC JSON フィールド) / デモ
 │   ├── star_catalog/           # 星表共通コア (Python)。HYG/OpenNGC/星座線の読込＋赤道→地平座標変換 [App 16]
 │   └── ui_theme/               # 共通 UI テーマ (osprey74 カラー)
 └── scripts/
@@ -4411,7 +4417,7 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
 | SPI | `/dev/spidev0.1` のみ。SPI0 CS0＝GPIO8 は LCD が使用、**CS1＝GPIO7 が Cap 用** | §1.3 ピン対応表の推定（NSS／NFC_CS＝G7）と一致 |
 | LCD 制御 | GPIO24＝enable・GPIO25＝dc・SPI0 CS0 | — |
 | UART | `/dev/serial0` → `/dev/ttyS0`（`enable_uart=1`）。`ttyAMA*` は無し | App01 の GPS デバイスは `/dev/serial0` を使う |
-| I2C | `/dev/i2c-1` に **0x10（BMM150）・0x32（RTC）・0x34（キーボード）・0x4f（不明）・0x55（BQ27220）・0x68（BMI270）**、いずれもカーネルドライバが使用中 | BMM150 搭載を実機で確認（KS 版）。0x4f の正体は未確認。BQ27220 のアドレスは 0x55 |
+| I2C | `/dev/i2c-1` に **0x10（BMM150）・0x32（RTC）・0x34（キーボード）・0x4f（M5IOE1）・0x55（BQ27220）・0x68（BMI270）**、いずれもカーネルドライバが使用中 | BMM150 搭載を実機で確認（KS 版）。**0x4f は IO エキスパンダ M5IOE1**（公式ページのピン表「M5IOE1 (0x4F)」・回路図 V0.6.1 p.6「IIC Address:0x4F」・ドライバ `m5ioe1-gpio`。Grove 5V の `PYG4_GROVE_EN`・LCD リセット・バックライトなどを持つ）。BQ27220 のアドレスは 0x55 |
 | その他 GPIO | GPIO4＝`grove_fun`（Grove 切替と推定）・GPIO6＝irq・GPIO12＝IR 送信・GPIO13＝IR 受信・GPIO17＝ヘッドホン検出 | — |
 | カメラ | `dtoverlay=imx219`・`/dev/video0` あり。**`python3-picamera2` 0.3.37・`rpicam-apps` 1.13.0・libcamera 0.7.2 が導入済み** | App14 で追加が要るのは QR デコード（pyzbar 等）のみ |
 | カメラ関連アプリ | `camera` 1.0.2-m5stack1・`factorytest` 1.0.0-m5stack1（＋ libcamera 0.7.2+rpt20260817） | **この組み合わせ（工場出荷状態）を維持する**。KS Update #15 の手動手順は現在は成立しない（下記「カメラ不具合の原因と対処」） |
@@ -4548,16 +4554,18 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
 
 #### I2C センサ拡張（App 15）
 
-- [ ] **[App 15]** M5Stack NCIR Unit (MLX90614) を Switch Science で発注（在庫確認済み・¥3,729）
-- [ ] **[App 15・第一推奨]** Hub Unit (U006) を Switch Science で発注（CoreS3 Port A I2C 1→3 分岐用・¥528）。INA226 と MLX90614 を Port A I2C バスに同居させる物理結線確定
-- [ ] **[App 15・第一推奨]** CoreS3 側 ESP32-S3 スケッチで MLX90614 (0x5A) を I2C 読取し T_obj / T_amb を JSON フィールドに含めて USB CDC 送信する実装。INA226 同居読取と同一ループで処理
-- [ ] **[App 15・第一推奨]** CardputerZero 側 `shared/mlx90614/` の CoreS3 経由バックエンド実装（USB CDC JSON から `t_obj` / `t_amb` フィールド抽出）
-- [ ] **[App 15・代替]** Python `smbus2` ベースで T_obj / T_amb 読み出し PoC（PaHUB CH1 enable → MLX90614 0x07/0x06 読出・直結方式時のみ）
+- [x] **[App 15]** M5Stack NCIR Unit (MLX90614) を Switch Science で発注（在庫確認済み・¥3,729）（§10 購入リスト 15a で入手済み）
+- [x] **[App 15・第一推奨]** Hub Unit (U006) を Switch Science で発注（CoreS3 Port A I2C 1→3 分岐用・¥528）。INA226 と MLX90614 を Port A I2C バスに同居させる物理結線確定
+- [x] **[App 15・第一推奨]** CoreS3 側 ESP32-S3 スケッチで MLX90614 (0x5A) を I2C 読取し T_obj / T_amb を JSON フィールドに含めて USB CDC 送信する実装。INA226 同居読取と同一ループで処理（`firmware/cores3-frontend`・2026-08-01 に PC で実測）
+- [x] **[App 15・第一推奨]** CardputerZero 側 `shared/mlx90614/` の CoreS3 経由バックエンド実装（USB CDC JSON から `t_obj` / `t_amb` フィールド抽出）（2026-11-28 `CoreS3Source`・実機で `/dev/ttyACM0` からの受信を確認）
+- [x] **[App 15・代替]** ~~Python `smbus2` ベースで T_obj / T_amb 読み出し PoC（PaHUB CH1 enable → MLX90614 0x07/0x06 読出・直結方式時のみ）~~ → 2026-11-28 実施せず。Port X への直結を試みたが NCIR を挿したまま起動すると起動を繰り返したため（経緯の表参照）、Port X 直結は採らず CoreS3 経由のみとした
 - [ ] **[App 15・代替]** PaHUB CH0 (INA226) + CH1 (MLX90614) の同時 enable 運用確認（アドレス衝突なしのため成立するはず・直結方式時のみ）
-- [ ] **[App 15]** MLX90614 の実機 I2C アドレス確認（デフォルト 0x5A・実機での確認要）
-- [ ] **[App 15]** Rust `mlx9061x` crate の `linux-embedded-hal` 対応確認 / 非対応の場合は自作レジスタ操作 or Python に切替
+- [x] **[App 15]** MLX90614 の実機 I2C アドレス確認（デフォルト 0x5A・実機での確認要）（CoreS3 の i2c_scan で 0x5A を確認・`shared/cores3_bridge/tests/sample_frames.jsonl`）
+- [x] **[App 15]** Rust `mlx9061x` crate の `linux-embedded-hal` 対応確認 / 非対応の場合は自作レジスタ操作 or Python に切替（2026-11-28 Python で実装・§2.7.6 の例外）
 - [ ] **[App 15]** プリセット温度の妥当性確認（CPU/GPU 警告閾値 / 料理温度の実用範囲）
-- [ ] **[App 15]** UI 上の「医療用ではない」注意表記の常時表示位置確定（LCD 上端 or プリセット切替時のガイダンス）
+- [x] **[App 15]** UI 上の「医療用ではない」注意表記の常時表示位置確定（LCD 上端 or プリセット切替時のガイダンス）（0.2.0: 測定画面の右下に常時・起動時に 5 秒間下端へ）
+- [ ] **[App 15・実機]** Port X に NCIR を挿したまま起動すると起動を繰り返した原因（2026-11-28・回路図 V0.6.1 では 5V 未出力時に Port X は切り離される作りで、資料からは説明できない）。Port X 直結は採らないため App15 の実装には影響しない
+- [x] **[App 15・実機]** CoreS3 経由の確認: CardputerZero の USB-A（USB Switch は Host）に CoreS3 をつなぐと `/dev/ttyACM0`（`root:plugdev`・`pi` は plugdev 所属）として認識され、`ncir` 入りのフレームを約 5 回／秒で受信（2026-11-28）。`.deb` 導入後、ランチャーから起動して正常に表示（総司確認）。抜き差しからの復帰は未確認
 
 #### 星座盤（App 16）
 
@@ -4658,7 +4666,7 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
 - [ ] **[I2C・直結方式時のみ]** INA226-10A（CH0）と MLX90614/NCIR（CH1）の同一 PaHUB バス上での衝突有無を実機 `i2cdetect` で確認。INA226-10A の実 I2C アドレスも併せて確定（CoreS3 経由方式では PaHUB を使わないため本 TODO は直結フォールバック運用時にのみ実施）
 - [ ] **[Cap-Grove・要検証]** [Cap LoRa-1262](https://docs.m5stack.com/en/cap/Cap_LoRa-1262) の **HY2.0-4P（G8/G9 I2C・PI4IOE5V6408 用）** が CardputerZero（CM0 機）で独立 I2C として機能するか実機検証。機能すれば Cap 装着のまま Cap 上 Grove に I2C エンコーダを直結できる。⚠️ 公式ピンマップは Cardputer-Adv 用のため動作保証なし。PI4IOE5V6408 のアドレスとエンコーダ 0x40 の衝突有無も確認
 - [ ] **[Cap-Grove]** [Cap CC1101](https://docs.m5stack.com/en/cap/Cap_CC1101) の Grove インターフェースの I2C ピンアサインを M5Stack 公式へ問い合わせ（ドキュメント非公開）
-- [x] **[回路図確定 2026-06-19]** CardputerZero 回路図 P08 を読解し、**Grove(I2C/UART) と EXT(Cap-Bus) は同一の I2C1(G2/G3)・UART(G14/G15) を共有**することを確定。`GROVE_SW` は L=UART / H=I2C1 のモード切替。→ Cap 装着時は UART も I2C1 も Cap 経由の同一バスとなる
+- [x] **[回路図確定 2026-06-19]** CardputerZero 回路図 P08（旧版 V0.3）を読解し、**Grove(I2C/UART) と EXT(Cap-Bus) は同一の I2C1(G2/G3)・UART(G14/G15) を共有**することを確定（2026-11-28 に公式リンク先の [V0.6.1](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1243/C154-CardputerZERO_SCH_V0.6.1_20260702.pdf) p.10 GROVE・p.7 EXT.HAT-USB／HAT.PORT でも G2/G3・G14/G15 を確認）。`GROVE_SW` は L=UART / H=I2C1 のモード切替。→ Cap 装着時は UART も I2C1 も Cap 経由の同一バスとなる
 - [x] **[回路図確定 2026-06-19]** Cap LoRa-1262 回路図を読解し、**装着時に I2C1 を Cap 内部の GP-02(GPS) と PI4IOE5V6408(IO エキスパンダ) が使用**することを確定。→ Grove(I2C) に挿す機器は「独立 I2C」ではなく「Cap 占有 I2C1 への相乗り」
 - [ ] **[I2C・相乗り検証]** （**2026-11-17: PI4IOE5V6408 は実機ラベルで 0x43 と確認**＝エンコーダ 0x40 / INA226 0x41 / PaHUB 0x70 / MLX90614 0x5A / 本体 0x34・0x68・0x10・0x32 と非衝突。GP-02 側は未確認）GP-02 / PI4IOE5V6408 の I2C アドレスをデータシートで確定し、追加 I2C 機器（エンコーダ 0x40 / PaHUB 0x70 / CoreS3 スレーブ）との衝突有無を確認。実機 `i2cdetect` でバス上の全アドレスを把握
 - [ ] **[I2C・相乗り検証]** Cap 装着 + 追加 I2C 機器を相乗りさせた際の**バス安定性**（プルアップ合成値・容量・通信タイミング）を実機確認

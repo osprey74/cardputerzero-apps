@@ -1,9 +1,9 @@
 {
   "package_name": "ncir-thermometer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "app_name": "NCIR Thermometer",
-  "bin_name": "thermometer_poc.py",
-  "description": "App15 MLX90614 non-contact thermometer PoC. Python sidecar (Rich TUI), threshold + min/max. NOT for medical use.",
+  "bin_name": "ncir-thermometer",
+  "description": "App15 NCIR thermometer: MLX90614 non-contact surface temperature with presets, min/max/avg, trend graph, checkpoints and CSV log (sensor on CoreS3 Port A, received over USB). Framebuffer UI, 320x170. Not for medical use.",
   "runtime": "legacy-deb-only",
   "caps": ["keyboard", "filesystem"]
 }

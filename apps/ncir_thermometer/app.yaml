@@ -1,10 +1,11 @@
 name: "NCIR Thermometer"
 id: "com.osprey74.ncir-thermometer"
-version: "0.1.0"
-description: "MLX90614 非接触温度の閾値監視 + Min/Max（発熱部品デバッグ・非医療用途）"
+version: "0.2.0"
+description: "MLX90614 非接触温度計（プリセット判定・Min/Max/平均・グラフ・測定点の比較・CSV 記録／非医療用途）"
 author: "osprey74"
 category: "utilities"
-icon: "assets/icon.png"   # 48x48 PNG（未作成）
-# 温度データは CoreS3 firmware が MLX90614(0x5A) を SMBus 読取して USB CDC で送信済み。
-# 本アプリは shared/cores3_bridge 経由で受信する Python サイドカー PoC。
-entry: "thermometer_poc.py"   # 純 Python サイドカー（Rust/LVGL バイナリなし）
+icon: "assets/icon.png"   # 100x100 RGBA PNG
+# ⚠️ 非公式の旧形式（HANDOFF §2.7.3）。公式のメタは app-builder.json。
+# 0.2.0 から CardputerZero の画面アプリ（src/ncir_thermometer.py・fb_ui）。センサーは CoreS3 の Port A
+# につなぎ、USB CDC で受ける。PC 用の Rich TUI 版 PoC は thermometer_poc.py に残す。
+entry: "src/ncir_thermometer.py"
