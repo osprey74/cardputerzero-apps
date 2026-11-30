@@ -4639,7 +4639,7 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
 - [x] **[App 16]** Chain Encoder を CoreS3 経由で内蔵方位と併用（**0.1.9・2026-11-30**）。方位は内蔵 BMM150（iio）のまま、操作は `shared/input_encoder` の `CoreS3EncoderInput` で受ける。`enc_source`（auto/cores3/off）・`enc_port`。CoreS3 が無ければキーボードのみで動き、抜き差しに追従。受信中は情報パネルに `knob`
   - 2026-11-30 開発機に挿した CoreS3（COM3）で `CoreS3EncoderInput` を実測: 1 周 ≒ 35 カウント（赤 +36／−38・青 +34）、普通の押下 5/5、**素早い押下は 5 回中 3 回**
   - ✅ 2026-11-30 CardputerZero 実機で確認（総司確認）: `knob` 表示、星座側（赤押下→リスト→赤回転→青押下で拡大→青回転で拡縮→青押下→赤押下）と惑星側（青押下→リスト→青回転→赤押下で拡大→赤回転で拡縮）の全操作、CoreS3 の抜き差しから数秒で復帰。感度は既定 2（1 周 ≒ 17 行）のままで可。割り当て（星座=赤起点・惑星=青起点の左右対称）は現状維持と決定
-  - ✅ 素早い押下の取りこぼしを解消（2026-11-30・FW 0.8.0 の押下回数 `pc`・App16 0.1.10）。原因は FW の 5Hz 読み取りと確定（デバウンスは無関係）。再測定で 10/10
+  - ✅ 素早い押下の取りこぼしを解消（2026-11-30・FW 0.8.0 の押下回数 `pc`・App16 0.1.10）。原因は FW の 5Hz 読み取りと確定（デバウンスは無関係）。再測定で 10/10。CardputerZero 実機（0.1.10＋FW 0.8.0）でも素早い押下に確実に反応し、二重の切り替わり（拡大⇔リストの往復）が無いことを確認（総司確認）
 - [x] **[App 16]** HDMI 接続検出（`/sys/class/drm/*/status`）→ LCD ⇔ 1080p フルスクリーン・プラネタリウムの自動レイアウト切替（**0.1.7・2026-11-28 実機で確認**）
   - **実機の構成**: HDMI は `card0`（vc4 KMS）の `card0-HDMI-A-1`、LCD は別の `card1`（SPI・`/dev/fb0`）。HDMI を挿すとカーネルが `/dev/fb1`（`vc4drmfb`・1920×1080・RGB565）を作るが、**工場出荷イメージは HDMI 側で Raspberry Pi OS のデスクトップ（lightdm → labwc・Wayland）が常に動いていて `card0` を握っているため、fb1 へ書いても画面に出ない**（デスクトップが表示されたまま）。`pi` から Wayland のソケット（`/run/user/1000/wayland-0`）と GTK3（`python3-gi`・工場出荷イメージに導入済み）が使える
   - **方式**: UI（`ui_fb/stellar_fb.py`）が HDMI の status を約 1 秒ごとに確認し、つながると全画面ウィンドウの表示プロセス（`ui_fb/hdmi_window.py`・GTK3）を起動。サイドカーへ `hdmi on W H` を送ると、サイドカーが詳細 Scene（`kind: "hdmi"`・`shared/star_catalog/scene_hdmi.py`）を 30 秒ごとに別の行で出す。デスクトップが無い場合は fb1 へ直接描く
