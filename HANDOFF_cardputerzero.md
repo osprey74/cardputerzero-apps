@@ -122,6 +122,7 @@
 | 2026-11-28 | **App16 星座盤に HDMI 自動切替を実装（0.1.7）**。HDMI を挿すと 1920×1080 の詳細な全天図（約 1,400 星・星名・星座名・惑星・Messier 天体・惑星表）を出し、LCD は簡易ステータスに切り替わる。工場出荷イメージは HDMI 側でデスクトップ（labwc）が動いていて `/dev/fb1` に書いても出ないため、GTK3 の全画面ウィンドウで描く。リスト・拡大表示・キー一覧（新設の `H`）も HDMI に出し、`F`／`X` の単独押しで上下に。ランチャー経由で起動・抜き差し・終了を実機確認（§9 App16） |
 | 2026-11-30 | **`shared/input_encoder/` を実装し、App16 星座盤で Chain Encoder を内蔵方位と併用できるようにした（0.1.9）**。従来はエンコーダの読み取りが CoreS3 方位ソース（`--mag-port`）の中にしか無く、実機の `mag_source: "iio"`（内蔵 BMM150）ではノブ操作が効かなかった。回転累積・押下エッジ・デバウンスを `EncoderAccumulator`（純ロジック）に、CoreS3 の探索（`/dev/ttyACM*`）・読み取り・抜き差しへの追従を `CoreS3EncoderInput` に分け、サイドカーに `enc_source`（auto/cores3/off）・`enc_port` を追加。CoreS3 方位ソース使用時は同じポートの読み手を共用（1 ポート 1 リーダ）。受信中は MAP の情報パネルに `knob` を表示。状態遷移は PC のテストで確認し、開発機に挿した CoreS3（COM3）で赤・青の UID 認識と受信を確認。⚠️ FW はボタン生値を 5Hz で送るため短い押下を取りこぼす可能性あり（§9.4） |
 | 2026-11-30 | **Chain Encoder の素早い押下の取りこぼしを解消（cores3-frontend FW 0.8.0・App16 0.1.10）**。開発機で CoreS3 の生フレームを記録して切り分け、原因は FW が送信時（5Hz）にボタンの生値を 1 回読むだけだったことと確定（素早い押下 10 回中 6 回しか送られず、受信側のデバウンスでは 1 回も落としていない）。FW でボタンを 15ms ごとに読んで押下回数の累積 `pc` を送り、`btn` を前回送信からのラッチに変更。`cores3_bridge` の `Encoder.pc`、`input_encoder` は `pc` の差で数える（旧 FW は従来の `btn` の立ち上がり）。再測定で赤の連打・青の短い押下とも 10/10、チャタリングによる過大計数なし、送信間隔に変化なし。⚠️ Windows で `pio run -t upload` の出力をパイプ／ファイルへ流すと cp932 の `UnicodeEncodeError` で書き込みが固まる（`PYTHONIOENCODING=utf-8` で回避・firmware/cores3-frontend/README.md） |
+| 2026-11-30 | **App05 BSAF クライアントを実装（0.1.0・Python）**。主系統を MQTT から **Bluesky 公開 API（`getAuthorFeed`・認証なし・標準ライブラリのみ）** に変更（総司確認・MQTT は Bot 側未実装のため保留）。同梱の Bot 定義 2 件（`jma-alert-bot`・`bsaf-kikikuru-bot`）を登録し、Bot 定義 JSON から BSAF タグ（type/value/target）のマルチセレクトのフィルタ画面を生成（既定は全国・全種別）。別の Bot からの同一タグを折り畳み、同じ Bot の同一タグ（別の火山の降灰予報など）は別扱い。受信ログ・接続状態表示・`self_url` による定義の更新確認。単体テスト 19 件。PC で実データ（60 件）の取得と表示を確認 |
 
 ---
 
@@ -1568,19 +1569,33 @@ BSAF v1 アラートパケット（気象警報・地震情報）を受信し、
 
 #### 受信経路設計
 
-BSAF の本来の配信チャネルは Bluesky（AT Protocol / HTTPS）であり、LoRa から直接
-インターネットには接続できない。そのため受信経路は以下の二系統で構成する。
+> 🟢 **2026-11-30 決定（総司確認）: 主系統を「Bluesky の公開 API を直接読む方式」に変更**。
+> 当初の MQTT 主系統は、bsaf-jma-bot に MQTT publish 機能が無く（コードに MQTT 無しを確認）、
+> ブローカーの用意と実機への MQTT ライブラリ追加（工場出荷イメージ外・`apt` 追加を避ける方針と衝突）が
+> 必要なため保留。BSAF の本来の配信チャネル（Bluesky）を標準ライブラリの `urllib` だけで読めることを
+> 確認したので、こちらを主系統とした。MQTT・LoRa は副系統として後日追加する。
 
-##### 主系統: Wi-Fi 経由（MQTT 購読）
+##### 主系統: Wi-Fi 経由（Bluesky 公開 API・0.1.0 で実装）
+
+```
+[bsaf-jma-bot / bsaf-kikikuru-bot] → Bluesky に BSAF タグ付きで投稿
+    → public.api.bsky.app（app.bsky.feed.getAuthorFeed・認証なし）→ CardputerZero（30 秒ごとに取得）
+```
+
+- 登録 Bot の投稿を 30 秒ごとに取得（受信済みの投稿に行き当たるまで最大 3 ページさかのぼる）。返信・リポスト・他人の投稿は除外
+- 遅延の目安は「Bot の JMA 取得周期（45 秒）＋本クライアントの取得周期（30 秒）」程度（推測・実測は未）
+- 送るのは公開されている Bot の DID と Bot 定義の URL のみ。ログイン・投稿はしない
+- Bot 定義 JSON は同梱（`apps/bsaf-client/bots/`）を初回に登録し、`self_url` を 12 時間ごとに取得して `updated_at` が新しければ更新（仕様「更新メカニズム」）
+
+##### 副系統 1（保留）: Wi-Fi 経由（MQTT 購読）
 
 ```
 [bsaf-jma-bot (Fly.io)] → MQTT publish → [MQTT Broker] → CardputerZero (Wi-Fi で購読)
 ```
 
-- 通常時の主経路。低遅延・高信頼
-- 前提: bsaf-jma-bot 側に MQTT publish 機能の追加が必要（§9 関連 TODO 参照）
+- 前提: bsaf-jma-bot 側に MQTT publish 機能の追加・ブローカーの用意・実機の MQTT ライブラリ（`paho-mqtt` 等の有無は未確認）
 
-##### 副系統: Meshtastic LoRa 経由（オフライン耐性）
+##### 副系統 2（保留）: Meshtastic LoRa 経由（オフライン耐性）
 
 ```
 [bsaf-jma-bot] → MQTT → [自宅 C6L ゲートウェイ] → LoRa → CardputerZero
@@ -1608,21 +1623,26 @@ BSAF の本来の配信チャネルは Bluesky（AT Protocol / HTTPS）であり
 
 #### 機能一覧
 
-- [ ] BSAF v1 パケット受信・パース（MQTT / LoRa 共通フォーマット）
-- [ ] Wi-Fi 経由 MQTT 購読（主系統）
-- [ ] Meshtastic LoRa 経由受信（副系統、App02 と共通ドライバ）
-- [ ] 二系統重複受信時の de-duplication（同一 BSAF パケットの重複表示防止）
-- [ ] 地震情報表示 (震度・震源地・時刻)
-- [ ] 津波警報表示 (bsaf-jma-bot 対応後)
-- [ ] 気象警報表示
-- [ ] アラート音・バイブレーション (スピーカー経由)
-- [ ] 受信ログ保存
-- [ ] 接続状態インジケータ（Wi-Fi / LoRa / 両系統 / どちらも切断）
+- [x] BSAF v1 タグの受信・パース（`bsaf:v1` と type/value/time/target/source）（0.1.0・2026-11-30）
+- [x] Bluesky 公開 API による受信（主系統・30 秒ごと・認証なし・標準ライブラリのみ）（0.1.0）
+- [x] Bot 定義 JSON の登録（同梱 2 Bot: `jma-alert-bot`＝地震・津波・火山／`bsaf-kikikuru-bot`＝気象警報）と `self_url` による更新確認（0.1.0）
+- [x] BSAF タグのフィルタ設定（Bot → type/value/target → マルチセレクト。Bot 定義から画面を生成・既定は全国・全種別・`~/.config/cardputerzero/bsaf_client.json` に保存）（0.1.0）
+- [x] 重複の折り畳み（**別の Bot** からの type+value+time+target 一致のみ。同じ Bot・同じタグは別の情報＝例: 別の火山の降灰予報、なので折り畳まない）（0.1.0）
+- [x] 地震・津波・火山・気象警報の一覧と詳細表示（重大度で色分け・新着の NEW 表示と下端の通知・本文の絵文字は除去）（0.1.0）
+- [x] 受信ログ保存（`~/bsaf_logs/bsaf_YYYYMMDD.jsonl`・起動後に届いた投稿。表示対象かどうかも記録）（0.1.0）
+- [x] 接続状態の表示（受信中・一部失敗・受信できない・最終取得時刻）（0.1.0）
+- [ ] 実機での動作確認（Wi-Fi 接続下・ランチャーから起動）
+- [ ] アラート音（スピーカー経由）
+- [ ] Wi-Fi 経由 MQTT 購読（副系統・保留）
+- [ ] Meshtastic LoRa 経由受信（副系統・App02 と共通ドライバ）
+- [ ] 二系統以上の受信時の de-duplication（URI と BSAF タグで）
+- [ ] Bot の追加登録（Bot 定義 JSON の URL を設定ファイルに書く等）・登録解除の UI
 
 #### 関連リポジトリ・依存
 
 - `bsaf-protocol` (仕様): `osprey74/bsaf-protocol`
-- `bsaf-jma-bot` (供給側): MQTT publish 機能の追加が必要（§9 関連 TODO）
+- `bsaf-jma-bot` (供給側・地震／津波／火山): 主系統（Bluesky）は改修不要。MQTT 副系統を作る場合のみ MQTT publish 機能の追加が必要（§9 関連 TODO）
+- `bsaf-kikikuru-bot` (供給側・気象警報): `osprey74/bsaf-kikikuru-bot`。主系統は改修不要
 - App02 (`lora-mesh-node`): 共通 LoRa / Meshtastic ドライバを `shared/` に切り出し
 
 ---

@@ -30,7 +30,7 @@ M5Stack CardputerZero 向けに開発するアプリ群のモノレポ。方針�
 | 02 | `lora-mesh-node` | ★★★★☆ | SX1262 + Meshtastic 互換ノード | 受信確認ツールのみ（Cap LoRa-1262 の交換品は 2026-11-19 発送済み・到着待ち） |
 | 03 | `nfc-toolkit` | ★★★★☆ | ST25R3916 による NFC 学習ツール（Cap CC1101） | 未着手 |
 | 04 | `subghz-sniffer` | ★★★☆☆ | CC1101 Sub-GHz 受信解析（Cap CC1101） | 未着手 |
-| 05 | `bsaf-client` | ★★★★☆ | BSAF v1 防災アラート受信 | 未着手 |
+| 05 | `bsaf-client` | ★★★★☆ | BSAF v1 防災アラート受信（Bluesky 公開 API・BSAF タグのフィルタ） | 0.1.0 実装済み・Python・PC で実データ確認（2026-11-30・実機は未確認） |
 | 06 | `edge-ai` | ★★★☆☆ | 軽量 LLM オフラインアシスタント | 未着手 |
 | 07 | `wifi-analyzer` | ★★★☆☆ | Wi-Fi 環境解析（AP 一覧・チャンネルマップ・信号グラフ） | 0.1.1 実装済み・Python |
 | 08 | `nfc-checkpoint` | ★★★☆☆ | NFC タグ × GPS 座標のチェックポイント記録（Cap 2 種を差し替え） | 未着手 |
@@ -56,7 +56,7 @@ cardputerzero-apps/
 │   ├── lora-mesh-node/          # App02 受信確認ツール（tools/）
 │   ├── nfc-toolkit/             # App03（空）
 │   ├── subghz-sniffer/          # App04（空）
-│   ├── bsaf-client/             # App05（空）
+│   ├── bsaf-client/             # App05 0.1.0（Python・Bluesky 公開 API・bots/ に Bot 定義を同梱）
 │   ├── edge-ai/                 # App06（空）
 │   ├── wifi-analyzer/           # App07 0.1.1（Python）
 │   ├── nfc-checkpoint/          # App08（空）
@@ -87,7 +87,7 @@ cardputerzero-apps/
 
 ## 技術スタック
 
-- **言語**: 方針は Rust 第一・C フォールバック（HANDOFF §2.7.6）。ただし開発機にも実機にも aarch64 Linux 向けの Rust ビルド環境がまだ無く、**実装済みのアプリ（App01・07・11・16）はすべて Python**（2026-11-19 総司様の判断で例外として記録）。依存は工場出荷イメージにある Python 3.13・Pillow・numpy のみとし、`apt` での追加導入を避ける
+- **言語**: 方針は Rust 第一・C フォールバック（HANDOFF §2.7.6）。ただし開発機にも実機にも aarch64 Linux 向けの Rust ビルド環境がまだ無く、**実装済みのアプリ（App01・05・07・11・15・16）はすべて Python**（2026-11-19 総司様の判断で例外として記録）。依存は工場出荷イメージにある Python 3.13・Pillow・numpy のみとし、`apt` での追加導入を避ける
 - **UI**: LVGL・SDL2 は使わない。LCD は `/dev/fb0` へ直接描画（320×170・RGB565）、キーボードは evdev（`tca8418c`）を直接読む（HANDOFF §4.2.1）。共通部品は `shared/fb_ui`（日本語は Noto Sans CJK・F/X/C/Z の単独押しもカーソル扱い）。標準ランチャー自体は LVGL 製
 - **ランタイム**: `legacy-deb-only`（単体起動。`lvgl-dlopen` は不採用）。登録は `/usr/share/APPLaunch/applications/<name>.desktop`
 - **パッケージ**: `scripts/pack_deb.sh apps/<app>` で `.deb` を作る（`packaging/{meta.env,build.sh,stage.sh,launcher.sh,postinst}`）。開発機に `dpkg-deb` が無いため実機上で実行する。czdev CLI（CardputerZero-AppBuilder）は使っていない
@@ -163,7 +163,7 @@ cardputerzero-apps/
 
 - **Rindo (りんどう / サイクリングナビ)**: App 01 (`gps-logger`) からの GPX エクスポートを Rindo にインポート可能とする
 - **bsaf-protocol**: App 05 (`bsaf-client`) が準拠する仕様。一次資料は `bsaf-protocol/docs/bsaf-spec-ja.md`
-- **bsaf-jma-bot**: App 05 が Wi-Fi 接続時に MQTT 経由でサブスクライブする供給側 Bot
+- **bsaf-jma-bot / bsaf-kikikuru-bot**: App 05 が受信する供給側 Bot（地震・津波・火山／気象警報）。App 05 は Bluesky の公開 API で両 Bot の投稿を読む（2026-11-30 に MQTT 主系統から変更。MQTT は Bot 側未実装のため保留）
 
 ## 日本国内法令遵守
 

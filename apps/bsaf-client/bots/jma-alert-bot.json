@@ -1,0 +1,64 @@
+{
+  "bsaf_schema": "1.0",
+  "updated_at": "2026-08-01T00:00:00Z",
+  "self_url": "https://raw.githubusercontent.com/osprey74/bsaf-jma-bot/main/bot-definition.json",
+
+  "bot": {
+    "handle": "jma-alert-bot.bsky.social",
+    "did": "did:plc:vwi7zhfyamyvrg5v6ycjgzxi",
+    "name": "気象庁 地震・火山・津波Bot（非公式）",
+    "description": "気象庁の防災情報XMLを自動配信するBot（非公式）。地震・津波・噴火・降灰予報・南海トラフ地震臨時情報など「地震・火山・津波」系の防災情報に専念します。気象警報・注意報や土砂災害・竜巻・大雨などの気象系情報は @bsaf-kikikuru-bot（気象防災情報Bot）が担当します。",
+    "source": "気象庁 防災情報XML",
+    "source_url": "https://www.data.jma.go.jp/developer/xml/feed/"
+  },
+
+  "filters": [
+    {
+      "tag": "type",
+      "label": "情報種別",
+      "options": [
+        { "value": "earthquake", "label": "地震" },
+        { "value": "tsunami", "label": "津波" },
+        { "value": "eruption", "label": "噴火" },
+        { "value": "ashfall", "label": "降灰" },
+        { "value": "nankai-trough", "label": "南海トラフ臨時" }
+      ]
+    },
+    {
+      "tag": "value",
+      "label": "重み付け",
+      "options": [
+        { "value": "1", "label": "震度1" },
+        { "value": "2", "label": "震度2" },
+        { "value": "3", "label": "震度3" },
+        { "value": "4", "label": "震度4" },
+        { "value": "5-", "label": "震度5弱" },
+        { "value": "5+", "label": "震度5強" },
+        { "value": "6-", "label": "震度6弱" },
+        { "value": "6+", "label": "震度6強" },
+        { "value": "7", "label": "震度7" },
+        { "value": "info", "label": "情報" },
+        { "value": "advisory", "label": "注意報" },
+        { "value": "warning", "label": "警報" },
+        { "value": "severe-warning", "label": "重大警報" },
+        { "value": "special-warning", "label": "特別警報" }
+      ]
+    },
+    {
+      "tag": "target",
+      "label": "地域",
+      "options": [
+        { "value": "jp-hokkaido", "label": "北海道" },
+        { "value": "jp-tohoku", "label": "東北" },
+        { "value": "jp-kanto", "label": "関東" },
+        { "value": "jp-hokuriku", "label": "北陸" },
+        { "value": "jp-chubu", "label": "中部" },
+        { "value": "jp-kinki", "label": "近畿" },
+        { "value": "jp-chugoku", "label": "中国" },
+        { "value": "jp-shikoku", "label": "四国" },
+        { "value": "jp-kyushu", "label": "九州" },
+        { "value": "jp-okinawa", "label": "沖縄" }
+      ]
+    }
+  ]
+}

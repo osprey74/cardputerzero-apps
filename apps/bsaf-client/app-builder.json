@@ -1,0 +1,9 @@
+{
+  "package_name": "bsaf-client",
+  "version": "0.1.0",
+  "app_name": "BSAF Client",
+  "bin_name": "bsaf-client",
+  "description": "App05 BSAF client: receives BSAF v1 disaster alerts (JMA earthquake/tsunami/volcano and weather warnings) from Bluesky public API, with BSAF tag filters. Framebuffer UI, 320x170.",
+  "runtime": "legacy-deb-only",
+  "caps": ["keyboard", "network", "filesystem"]
+}
