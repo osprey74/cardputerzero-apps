@@ -30,7 +30,7 @@ M5Stack CardputerZero 向けに開発するアプリ群のモノレポ。方針�
 | 02 | `lora-mesh-node` | ★★★★☆ | SX1262 + Meshtastic 互換ノード | 受信確認ツールのみ（Cap LoRa-1262 の交換品は 2026-11-19 発送済み・到着待ち） |
 | 03 | `nfc-toolkit` | ★★★★☆ | ST25R3916 による NFC 学習ツール（Cap CC1101） | 未着手 |
 | 04 | `subghz-sniffer` | ★★★☆☆ | CC1101 Sub-GHz 受信解析（Cap CC1101） | 未着手 |
-| 05 | `bsaf-client` | ★★★★☆ | BSAF v1 防災アラート受信（Bluesky 公開 API・BSAF タグのフィルタ） | 0.1.0 実装済み・Python・実機で起動確認（2026-11-30） |
+| 05 | `bsaf-client` | ★★★★☆ | BSAF v1 防災アラート受信（Bluesky 公開 API・BSAF タグのフィルタ） | 0.1.0 実装済み・Python・実機で動作確認（起動・フィルタ・設定の保存 2026-11-30） |
 | 06 | `edge-ai` | ★★★☆☆ | 軽量 LLM オフラインアシスタント | 未着手 |
 | 07 | `wifi-analyzer` | ★★★☆☆ | Wi-Fi 環境解析（AP 一覧・チャンネルマップ・信号グラフ） | 0.1.1 実装済み・Python |
 | 08 | `nfc-checkpoint` | ★★★☆☆ | NFC タグ × GPS 座標のチェックポイント記録（Cap 2 種を差し替え） | 未着手 |
