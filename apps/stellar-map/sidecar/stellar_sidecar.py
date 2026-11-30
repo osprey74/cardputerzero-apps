@@ -83,7 +83,7 @@ _DEFAULT_CFG = os.path.expanduser("~/.config/cardputerzero/stellar_map.json")
 # 設定ファイルで指定できるキー（argparse の dest 名と一致させる）。
 _CFG_KEYS = {"lat", "lon", "tz", "mag_view", "mag_port", "declination", "mirror_ew",
              "heading_offset", "heading_alpha", "heading_invert", "no_tilt", "accel_gate",
-             "enc_sensitivity",
+             "enc_sensitivity", "enc_source", "enc_port",
              "mag_offset_x", "mag_offset_y", "mag_offset_z",
              "mag_span_x", "mag_span_y", "mag_span_z",
              "mag_ellipsoid_offset", "mag_ellipsoid_matrix",
@@ -413,13 +413,15 @@ def _apply_nav(state, ev, n, m):
 
 
 def build_frame(args, cat, lines, dsos, cnames, groups, bstars, hsrc, bcache, scache,
-                state, nav=None):
+                state, nav=None, enc=None):
     """Chain Encoder 入力で 5 モード遷移し、モードに応じた Scene を返す。
 
     星座（赤起点）: MAP --赤--> LIST（赤回転=カーソル/青=選択→ZOOM/赤=MAP）、ZOOM --青--> LIST。
     惑星（青起点・逆操作）: MAP --青--> PLIST（青回転=カーソル/赤=選択→PZOOM/青=MAP）、PZOOM --赤--> PLIST。
     """
-    inp = hsrc.drain_input() if (hsrc is not None and hasattr(hsrc, "drain_input")) else _NO_INPUT
+    if enc is None and hsrc is not None and hasattr(hsrc, "drain_input"):
+        enc = hsrc                      # 互換: CoreS3 方位ソースが同じポートでエンコーダも読む
+    inp = enc.drain_input() if enc is not None else _NO_INPUT
     dt_local = datetime.fromisoformat(args.dt) if args.dt else _now_local()
     n = len(groups)
     # 惑星/月 ＋ 1 等星（現在の alt/az を毎フレーム計算）を 1 つのリストに。
@@ -561,7 +563,45 @@ def make_heading_source(args):
     return None
 
 
-def main() -> None:
+def make_encoder_input(args, hsrc):
+    """Chain Encoder の入力源を組む（無ければ None＝キーボードのみ）。
+
+    方位ソースが CoreS3（--mag-port）なら同じポートを読んでいるのでそれを使う（1 ポート 1 リーダ）。
+    それ以外は shared/input_encoder の CoreS3EncoderInput を単独で動かす（方位は内蔵 BMM150 のまま、
+    操作だけ CoreS3 のエンコーダ）。CoreS3 が無ければ入力が来ないだけで、抜き差しにも追従する。
+      enc_source: auto=Linux では /dev/ttyACM* を探す（Windows は enc_port 指定時のみ）
+                  cores3=必ず使う / off=使わない
+    """
+    src = getattr(args, "enc_source", None) or "auto"
+    if src == "off":
+        return None
+    if hsrc is not None and hasattr(hsrc, "drain_input"):
+        return hsrc
+    port = getattr(args, "enc_port", None) or None
+    if port is None and sys.platform.startswith("win"):
+        if src != "cores3":
+            return None
+        port = "COM5"
+    try:
+        from shared.input_encoder import CoreS3EncoderInput
+    except Exception as ex:  # noqa: BLE001
+        print(f"# encoder input unavailable: {ex}", file=sys.stderr)
+        return None
+    print(f"# encoder input: cores3 ({port or '/dev/ttyACM*'})", file=sys.stderr)
+    return CoreS3EncoderInput(port=port).start()
+
+
+def _enc_meta(enc) -> dict:
+    """Scene の meta に載せるエンコーダの状態（UI・診断用）。"""
+    if enc is None:
+        return {"state": "off"}
+    # CoreS3 方位ソースは enc_status()、単独の CoreS3EncoderInput は status()
+    fn = getattr(enc, "enc_status", None) or getattr(enc, "status", None)
+    return fn() if fn is not None else {"state": "?"}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """サイドカーの引数定義（テストからも既定値を使えるよう main から分けている）。"""
     ap = argparse.ArgumentParser(description="App16 星座盤 サイドカー (Scene JSON)")
     ap.add_argument("--data", default=os.path.join(_APP, "data"),
                     help="stars.bin 等のあるディレクトリ")
@@ -610,6 +650,11 @@ def main() -> None:
                     help="動作中(|a|が1gからこの幅[g]超で外れる)は heading 更新を止める。0で無効")
     ap.add_argument("--enc-sensitivity", type=float, default=2.0,
                     help="星座リストのカーソル移動感度（この回転カウントで1行進む）")
+    ap.add_argument("--enc-source", choices=["auto", "cores3", "off"], default="auto",
+                    help="Chain Encoder の入力: auto=CoreS3 が USB にあれば使う（Linux）／"
+                         "cores3=必ず CoreS3 を探す／off=使わない（キーボードのみ）")
+    ap.add_argument("--enc-port", default=None,
+                    help="エンコーダ用 CoreS3 のシリアルポート（既定は /dev/ttyACM* を探す）")
     # ハード/ソフトアイアン較正（calib_probe.py の推定値。両 offset 指定で x/y 補正が有効）。
     ap.add_argument("--mag-offset-x", type=float, default=None, help="ハードアイアン中心 x")
     ap.add_argument("--mag-offset-y", type=float, default=None, help="ハードアイアン中心 y")
@@ -627,6 +672,11 @@ def main() -> None:
                     help="HDMI 表示で画面下に置く方位[deg]（既定 180＝南を向いて見上げた向き）")
     ap.add_argument("--config", default=_DEFAULT_CFG,
                     help=f"個体設定 JSON（既定 {_DEFAULT_CFG}）。CLI 引数がこれを上書き")
+    return ap
+
+
+def main() -> None:
+    ap = build_parser()
     # 設定ファイルの値を argparse の既定に流し込む（＝CLI 未指定なら設定値、指定あれば CLI 優先）。
     cfg, cfg_path = _load_config(sys.argv)
     if cfg:
@@ -656,6 +706,7 @@ def main() -> None:
     loc = {"source": resolve_location(args)}
     gsrc = make_gnss(args)
     hsrc = make_heading_source(args)
+    enc = make_encoder_input(args, hsrc)
     bcache: dict = {"bodies": None, "t": None}   # 惑星・月の低頻度キャッシュ
     scache: dict = {"sky": None, "t": None}      # 恒星・星座線・DSO の alt/az キャッシュ
     state = {"mode": "MAP", "cursor": 0, "selected": 0, "rot": 0,   # 星座（赤）
@@ -670,8 +721,9 @@ def main() -> None:
         def one_frame():
             gmeta = apply_gnss(args, gsrc, loc, scache, bcache)
             frame = build_frame(args, cat, lines, lcd_dsos, cnames, groups, bstars,
-                                hsrc, bcache, scache, state, nav)
+                                hsrc, bcache, scache, state, nav, enc)
             frame.setdefault("meta", {})["gnss"] = gmeta
+            frame["meta"]["enc"] = _enc_meta(enc)
             out = json.dumps(frame, separators=(",", ":")) + "\n"
             size = nav.hdmi
             if size is not None:
@@ -696,6 +748,8 @@ def main() -> None:
         else:
             sys.stdout.write(one_frame())
     finally:
+        if enc is not None and enc is not hsrc:
+            enc.close()
         if hsrc is not None:
             hsrc.close()
         if gsrc is not None:

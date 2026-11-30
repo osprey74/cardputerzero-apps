@@ -120,6 +120,7 @@
 | 2026-11-28 | **本体の回路図の参照を V0.6.1 に改め、0x4f を M5IOE1 と確定**。公式ページ（https://docs.m5stack.com/ja/CardputerZero）のリンク先は回路図 V0.6.1（2026-07-02）で、本書が参照していた V0.3 は旧版だった（§1.5・§1.6 の出典と、§9.1 の実機調査表・入力デバイス拡張の項目を更新）。I2C1 の 0x4f は IO エキスパンダ M5IOE1（公式ページのピン表・回路図 p.6）。 |
 | 2026-11-28 | **App16 星座盤の LCD 表示を調整（0.1.8）**。暗い星・星座線・DSO の色を落として明るい星を目立たせ、LCD の DSO は Messier 天体だけに絞った。星名・惑星・星座名のラベルは重ならないよう配置し、方位文字は画面内に収めた。実機で見え方を確認し、ランチャーから起動して確認（総司確認・§9 App16） |
 | 2026-11-28 | **App16 星座盤に HDMI 自動切替を実装（0.1.7）**。HDMI を挿すと 1920×1080 の詳細な全天図（約 1,400 星・星名・星座名・惑星・Messier 天体・惑星表）を出し、LCD は簡易ステータスに切り替わる。工場出荷イメージは HDMI 側でデスクトップ（labwc）が動いていて `/dev/fb1` に書いても出ないため、GTK3 の全画面ウィンドウで描く。リスト・拡大表示・キー一覧（新設の `H`）も HDMI に出し、`F`／`X` の単独押しで上下に。ランチャー経由で起動・抜き差し・終了を実機確認（§9 App16） |
+| 2026-11-30 | **`shared/input_encoder/` を実装し、App16 星座盤で Chain Encoder を内蔵方位と併用できるようにした（0.1.9）**。従来はエンコーダの読み取りが CoreS3 方位ソース（`--mag-port`）の中にしか無く、実機の `mag_source: "iio"`（内蔵 BMM150）ではノブ操作が効かなかった。回転累積・押下エッジ・デバウンスを `EncoderAccumulator`（純ロジック）に、CoreS3 の探索（`/dev/ttyACM*`）・読み取り・抜き差しへの追従を `CoreS3EncoderInput` に分け、サイドカーに `enc_source`（auto/cores3/off）・`enc_port` を追加。CoreS3 方位ソース使用時は同じポートの読み手を共用（1 ポート 1 リーダ）。受信中は MAP の情報パネルに `knob` を表示。状態遷移は PC のテストで確認し、開発機に挿した CoreS3（COM3）で赤・青の UID 認識と受信を確認。⚠️ FW はボタン生値を 5Hz で送るため短い押下を取りこぼす可能性あり（§9.4） |
 
 ---
 
@@ -4634,6 +4635,10 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
     - ソフトウェア側の対策は不要（原因はハードウェアの接触）。星座盤は 0.1.5 で、届かない状態を `GPS no data` と表示する
   - ランチャー経由の起動で 5V 出力や EXT の機能切替信号が変えられることは無い（監視で確認）。パッケージは `stellar-map_0.1.5-osprey74-1`（GNSS の追加時点は `0.1.4-osprey74-2`）
   - ⬜ 残: 測位後に本体のシステム時計・RTC（RX8130CE）を合わせる処理は未実装（root 権限が必要）。標準 GPS アプリとは `/dev/serial0` を取り合うため同時使用不可
+- [x] **[App 16]** Chain Encoder を CoreS3 経由で内蔵方位と併用（**0.1.9・2026-11-30**）。方位は内蔵 BMM150（iio）のまま、操作は `shared/input_encoder` の `CoreS3EncoderInput` で受ける。`enc_source`（auto/cores3/off）・`enc_port`。CoreS3 が無ければキーボードのみで動き、抜き差しに追従。受信中は情報パネルに `knob`
+  - 2026-11-30 開発機に挿した CoreS3（COM3）で `CoreS3EncoderInput` を実測: 1 周 ≒ 35 カウント（赤 +36／−38・青 +34）、普通の押下 5/5、**素早い押下は 5 回中 3 回**
+  - ⬜ 残: 実機（CardputerZero）でのノブ操作の目視確認と `enc_sensitivity` の調整
+  - ⬜ 残: 素早い押下の取りこぼしの原因特定（ファームの 5Hz 読み取りか、デバウンス 0.3 秒か）。CoreS3 の生の `btn` を記録して切り分け、必要ならデバウンス短縮か FW での押下ラッチ
 - [x] **[App 16]** HDMI 接続検出（`/sys/class/drm/*/status`）→ LCD ⇔ 1080p フルスクリーン・プラネタリウムの自動レイアウト切替（**0.1.7・2026-11-28 実機で確認**）
   - **実機の構成**: HDMI は `card0`（vc4 KMS）の `card0-HDMI-A-1`、LCD は別の `card1`（SPI・`/dev/fb0`）。HDMI を挿すとカーネルが `/dev/fb1`（`vc4drmfb`・1920×1080・RGB565）を作るが、**工場出荷イメージは HDMI 側で Raspberry Pi OS のデスクトップ（lightdm → labwc・Wayland）が常に動いていて `card0` を握っているため、fb1 へ書いても画面に出ない**（デスクトップが表示されたまま）。`pi` から Wayland のソケット（`/run/user/1000/wayland-0`）と GTK3（`python3-gi`・工場出荷イメージに導入済み）が使える
   - **方式**: UI（`ui_fb/stellar_fb.py`）が HDMI の status を約 1 秒ごとに確認し、つながると全画面ウィンドウの表示プロセス（`ui_fb/hdmi_window.py`・GTK3）を起動。サイドカーへ `hdmi on W H` を送ると、サイドカーが詳細 Scene（`kind: "hdmi"`・`shared/star_catalog/scene_hdmi.py`）を 30 秒ごとに別の行で出す。デスクトップが無い場合は fb1 へ直接描く
@@ -4772,9 +4777,11 @@ CardputerZero 実機到着前に ClockworkPi uConsole (CM4 / Debian 11 / Python 
   - USB CDC (`COM5` / `/dev/ttyACM*`) を開き、CoreS3 が送る JSON（`{"bat":..,"ina":..,"ncir":..,"mag":..,"enc":[..]}`）を行単位でパース。`models.py`(純データクラス・`Battery`/`Power`/`Temp`/`Mag`/`Encoder`)＋`parse.py`(純パーサ・`nan`/`inf`→`null` 正規化)＋`reader.py`(`CoreS3Reader`/pyserial)＋`cli.py`(`--json`/`--watch`) の 4 層構成。`mag`（BMM150 地磁気・App 16 星座盤の方位アライン用）は 2026-07-07 追加
   - **Chain Encoder は `frame.encoder(role="R"|"B")` / `uid` で個体を束ねられる**（配線順非依存。UID 解決済み role を活用）。`input_encoder` / `ina226` のバックエンドとして値を供給予定
   - 不正行スキップ・タイムアウト・診断ログ(`LogLine`)分離をハンドリング。単体テスト 8 件（実機・pyserial 不要）＋実機 COM5 ライブ検証済み
-  - ⚠️ 残: 再接続（切断後の自動 reopen）、`input_encoder`/`ina226` 抽象 API への接続。CardputerZero は USB Host モード固定が前提（実機到着後に `/dev/ttyACM*` 認識確認）
+  - ⚠️ 残: `ina226` 抽象 API への接続。再接続（切断後の自動 reopen）は利用側（`shared/mlx90614` の `CoreS3Source`・`shared/input_encoder` の `CoreS3EncoderInput`）で実装済み（2026-11）。CardputerZero は USB Host モード固定が前提（実機到着後に `/dev/ttyACM*` 認識確認）
 - [ ] `shared/pahub/` ドライバの API 設計（PCA9548A チャネル切替、`select_channel(ch)` / `enable_channels(mask)` 等）※**直結方式の場合のみ使用**
 - [ ] `shared/input_encoder/` 共通入力ドライバの API 設計
+  - ✅ **CoreS3 経由バックエンドを実装（2026-11-30・App16 で使用）**: `EncoderAccumulator`（フレーム列 → 役割 R/B ごとの回転累積・押下エッジ・デバウンス 0.3 秒・`cnt` の大ジャンプ無視）と `CoreS3EncoderInput`（`/dev/ttyACM*` 探索・背景スレッド・抜き差し追従・`status()`）。取り出しは `drain_input()` → `{red_rot, blue_rot, red_press, blue_press}`。下記のイベント型 API・`LedSet`・EXT UART 直結バックエンドは未実装
+  - ⚠️ FW（cores3-frontend 0.7.0）はボタンの生値を送信時（5Hz）に読むだけなので、200ms 未満の短い押下を取りこぼしうる。必要なら FW 側で押下をラッチ（次の送信まで保持）する
   - **バックエンド 2 系統（切替式）**: 第一推奨=**CoreS3 経由**（`shared/cores3_bridge/` 経由で Encoder 値を受信。Cap 装着の有無に関わらず利用可）／ 代替=**EXT 2.54-14P UART 直結**（Cap 非装着アプリのみ）
   - 想定利用元: App10 (周波数選択) / App11 (ホストリスト送り) / App13 (テスター)。CoreS3 経由なら App01〜09（Cap 使用アプリ含む）でも利用可
   - 抽象 API 要件:

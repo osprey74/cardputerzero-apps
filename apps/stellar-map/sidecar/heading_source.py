@@ -98,17 +98,11 @@ class CoreS3HeadingSource(HeadingSource):
                                              span_x, span_y, span_z, ell_offset, ell_matrix)
         self._lock = threading.Lock()
         self._value: Optional[float] = None
-        # Chain Encoder 入力（App16 星座リスト/拡大 UI 用）: role R/B の回転累積＋押下エッジ。
-        # 同じリーダスレッドで mag と一緒に読む（1 ポート 1 リーダ）。drain_input() で取り出す。
-        self._enc_lock = threading.Lock()
-        self._rot = {"R": 0, "B": 0}          # 未処理の回転カウント
-        self._press = {"R": 0, "B": 0}        # 未処理の押下エッジ回数
-        self._prev_cnt = {}                   # role -> 前回 cnt
-        self._prev_btn = {"R": 0, "B": 0}     # role -> 前回 btn
-        # ボタンデバウンス[s]: この間隔以内の連続押下エッジは 1 回に集約（チャタリング対策）。
-        # 青ボタンのチャタリングで ZOOM→LIST→ZOOM と二重遷移するのを防ぐ。
-        self._btn_debounce = 0.30
-        self._last_press_t = {"R": 0.0, "B": 0.0}
+        # Chain Encoder 入力（App16 星座リスト/拡大 UI 用）: 同じリーダスレッドで mag と一緒に
+        # 読む（1 ポート 1 リーダ）。回転累積・押下エッジ・デバウンスは shared/input_encoder。
+        # drain_input() で取り出す。
+        from shared.input_encoder import EncoderAccumulator
+        self._enc = EncoderAccumulator(debounce=0.30)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="cores3-input",
                                         daemon=True)
@@ -160,34 +154,17 @@ class CoreS3HeadingSource(HeadingSource):
 
     def _process_encoders(self, frame) -> None:
         """フレームの各エンコーダから回転累積と押下エッジ(0→1)を貯める。"""
-        for e in frame.encoders:
-            role = e.role
-            if role not in ("R", "B"):
-                continue
-            with self._enc_lock:
-                prev = self._prev_cnt.get(role)
-                if prev is not None:
-                    self._rot[role] += e.cnt - prev      # cnt 差で回転を累積（欠落に強い）
-                self._prev_cnt[role] = e.cnt
-                if e.btn and not self._prev_btn.get(role, 0):
-                    now = time.monotonic()               # 押下エッジ（デバウンス付き）
-                    if now - self._last_press_t[role] > self._btn_debounce:
-                        self._press[role] += 1
-                        self._last_press_t[role] = now
-                self._prev_btn[role] = e.btn
+        self._enc.feed(frame.encoders)
 
     def drain_input(self) -> dict:
-        """前回 drain 以降の入力を返してクリア。
+        """前回 drain 以降の入力を返してクリア（{"red_rot","blue_rot","red_press","blue_press"}）。"""
+        return self._enc.drain()
 
-        返り値: {"red_rot","blue_rot","red_press","blue_press"}
-        （*_rot=回転カウント累積、*_press=押下回数）。
-        """
-        with self._enc_lock:
-            out = {"red_rot": self._rot["R"], "blue_rot": self._rot["B"],
-                   "red_press": self._press["R"], "blue_press": self._press["B"]}
-            self._rot["R"] = self._rot["B"] = 0
-            self._press["R"] = self._press["B"] = 0
-        return out
+    def enc_status(self) -> dict:
+        """エンコーダの受信状態（UI 表示・診断用）。"""
+        from shared.input_encoder import summarize
+        return {"state": "ok" if self._enc.seen else "noenc",
+                "detail": "mag-port " + summarize(self._enc.seen)}
 
     def heading(self) -> Optional[float]:
         with self._lock:

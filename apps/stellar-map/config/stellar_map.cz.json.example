@@ -30,5 +30,9 @@
 
   "_filter_comment": "heading_alpha=平滑化の強さ（大きいほど追従が速い）。accel_gate=動かしている最中（加速度が 1g からこの幅[g]を超えて外れる間）は方位を更新しない。",
   "heading_alpha": 0.2,
-  "accel_gate": 0.12
+  "accel_gate": 0.12,
+
+  "_enc_comment": "Chain Encoder（赤・青）を CoreS3 につなぎ、CoreS3 を USB で本体に挿すと、方位は内蔵 BMM150 のまま操作だけノブでできる。auto=CoreS3 があれば使う（抜き差しに追従）／off=使わない。enc_sensitivity=何カウント回すと 1 行進むか（大きいほど鈍い）。",
+  "enc_source": "auto",
+  "enc_sensitivity": 2.0
 }

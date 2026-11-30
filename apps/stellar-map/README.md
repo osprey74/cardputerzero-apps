@@ -91,6 +91,24 @@ python tools/render_catalog.py --shape square --no-aa
 ## Chain Encoder 操作（星座 / 惑星・月 のリスト・拡大表示）
 
 5 モードの状態機械（サイドカー側）。赤起点＝星座系、青起点＝惑星系で対称。
+キーボード操作と同時に使える（どちらで操作しても同じ状態機械が動く）。
+
+**つなぎ方（0.1.9〜）**: Chain Encoder ×2（赤・青）を CoreS3 の Port C につなぎ
+（`firmware/cores3-frontend`・HANDOFF §1.6.1）、CoreS3 を USB で CardputerZero に挿す。
+入力は共通部品 `shared/input_encoder`（`CoreS3EncoderInput`）が `/dev/ttyACM*` を探して読み、
+**方位は内蔵 BMM150（`mag_source: "iio"`）のまま、操作だけノブで**できる。CoreS3 が無ければ
+キーボードだけで動き、起動後の抜き差しにも数秒で追従する。受信中は星座盤の情報パネル右下に
+緑の `knob` が出る。
+
+| 設定（`stellar_map.json`）／引数 | 意味 |
+| --- | --- |
+| `enc_source` / `--enc-source` | `auto`（既定）=CoreS3 が USB にあれば使う（Windows は `enc_port` 指定時のみ）／`cores3`=必ず探す／`off`=使わない |
+| `enc_port` / `--enc-port` | ポートを固定する（例 `COM5`）。既定は `/dev/ttyACM*` の先頭 |
+| `enc_sensitivity` / `--enc-sensitivity` | 何カウント回すと 1 行（拡大 1 段）進むか（既定 2・大きいほど鈍い） |
+
+- 方位も CoreS3 から取る（`--mag-port`）ときは、同じポートを読む方位ソースがエンコーダも受ける（1 ポート 1 リーダ）。
+- ⚠️ **素早く短く押すと取りこぼすことがある**（2026-11-30 の実測で 5 回中 3 回）。原因はファームが 5Hz でボタンの生値を読むことか、押下を 0.3 秒以内は 1 回にまとめる処理のどちらか（未特定）。当面は少し長めに押す。
+- ノブ 1 周はおよそ 35 カウント。既定の感度 2 で 1 周 ≒ 17 行進む。
 
 **星座（赤起点）**
 
@@ -244,7 +262,7 @@ Cap LoRa-1262 を付けた CardputerZero では、起動時に GNSS から現在
 `.deb` は実機上で生成できる（Python のみでコンパイル不要・`dpkg-deb` は実機に入っている）。
 
 ```bash
-# 1) 開発機: ソース一式（scripts/pack_deb.sh・shared/{star_catalog,compass}・apps/stellar-map の
+# 1) 開発機: ソース一式（scripts/pack_deb.sh・shared/{star_catalog,compass,cores3_bridge,input_encoder}・apps/stellar-map の
 #    packaging/ assets/ sidecar/ ui_fb/ data/ と tools/{ephem,ephem_lite,render_scene}.py。shared は gnss_at6668 も）を実機へ送る
 # 2) 実機: パッケージ生成
 bash scripts/pack_deb.sh apps/stellar-map        # -> apps/stellar-map/dist-cz/stellar-map_<ver>_arm64.deb
@@ -270,3 +288,4 @@ sudo apt install   ./apps/stellar-map/dist-cz/stellar-map_*.deb
 | GNSS による観測地と時刻 | ✅ 実機で確認（2026-11-17・Cap LoRa-1262・`shared/gnss_at6668`） |
 | HDMI 切替 | ✅ 実機で確認（2026-11-28・0.1.7・自動切替／抜き差しへの追従／リスト・拡大・キー一覧の HDMI 表示） |
 | LCD の明るさとラベル | ✅ 実機で調整（2026-11-28・0.1.8・暗い星／星座線／DSO の色を抑える・DSO は Messier 天体のみ・ラベルの重なり除け） |
+| Chain Encoder 操作（CoreS3 経由・内蔵方位と併用） | 🟡 実装（2026-11-30・0.1.9・`shared/input_encoder`）。状態遷移は PC のテストで確認。開発機に挿した CoreS3 で回転（1 周 ≒ 35 カウント）と普通の押下（5/5）を確認。素早い押下は 5 回中 3 回しか届かない（原因は未特定）。**CardputerZero 実機でのノブ操作は未確認** |
