@@ -23,8 +23,8 @@ class Clock:
         return self.t
 
 
-def enc(role, cnt, btn=0):
-    return E(role=role, cnt=cnt, btn=btn)
+def enc(role, cnt, btn=0, pc=None):
+    return E(role=role, cnt=cnt, btn=btn, pc=pc)
 
 
 class TestAccumulator(unittest.TestCase):
@@ -55,6 +55,21 @@ class TestAccumulator(unittest.TestCase):
         out = self.acc.drain()
         self.assertEqual(out["red_press"], 2)
         self.assertEqual(out["blue_press"], 0)
+
+    def test_press_count_fw08(self):
+        # FW 0.8.0〜: pc の差を数える。1 フレームに 2 回押しても、間隔が短くても数える
+        self.feed(enc("B", 0, 0, pc=4))           # 最初は基準だけ
+        self.feed(enc("B", 0, 1, pc=6), dt=0.2)   # 1 フレームに 2 回
+        self.feed(enc("B", 0, 1, pc=7), dt=0.05)  # 直後にもう 1 回（デバウンスは掛けない）
+        self.feed(enc("B", 0, 0, pc=7))
+        self.assertEqual(self.acc.drain()["blue_press"], 3)
+
+    def test_press_count_reset_and_jump(self):
+        self.feed(enc("R", 0, 0, pc=50))
+        self.feed(enc("R", 0, 0, pc=0))           # CoreS3 再起動で 0 に戻る → 数えない
+        self.feed(enc("R", 0, 0, pc=100))         # 異常な大ジャンプ → 数えない
+        self.feed(enc("R", 0, 1, pc=101))
+        self.assertEqual(self.acc.drain()["red_press"], 1)
 
     def test_unknown_role_ignored(self):
         self.feed(enc("?", 0))

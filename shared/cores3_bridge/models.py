@@ -93,7 +93,8 @@ class Encoder:
     uid: str                    # 固有 UID 16 進文字列（例 "4E001B00"）
     cnt: int                    # 累積カウント
     delta: int                  # 前回読取からの増分
-    btn: int                    # ノブ押下状態（1=押下）
+    btn: int                    # ノブ押下状態（1=押下。FW 0.8.0〜は前回送信から一度でも押されたら 1）
+    pc: Optional[int] = None    # 押下回数の累積（FW 0.8.0〜。旧 FW は None）
 
     @property
     def pressed(self) -> bool:

@@ -50,8 +50,8 @@ python -m shared.cores3_bridge.cli --port /dev/ttyACM0
 {"bat":{"pct":100,"chg":0,"v":4.12},
  "ina":{"v":0.0,"i":0.0,"p":0.0},
  "ncir":{"t_obj":28.5,"t_amb":31.4},
- "enc":[{"id":1,"role":"B","uid":"78001C00","cnt":-24,"delta":0,"btn":0},
-        {"id":2,"role":"R","uid":"4E001B00","cnt":39,"delta":1,"btn":0}]}
+ "enc":[{"id":1,"role":"B","uid":"78001C00","cnt":-24,"delta":0,"btn":0,"pc":3},
+        {"id":2,"role":"R","uid":"4E001B00","cnt":39,"delta":1,"btn":0,"pc":5}]}
 ```
 
 - `id` … チェーン上の物理位置（1 始まり・**配線順で変わる**）

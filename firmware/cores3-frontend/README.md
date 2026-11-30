@@ -24,7 +24,8 @@ INA226 (0x41) と MLX90614 (0x5A) はアドレス非衝突のため MUX 不要�
 {"bat":{"pct":85,"chg":1,"v":4.05},
  "ina":{"v":5.01,"i":0.123,"p":0.616},"ncir":{"t_obj":36.5,"t_amb":24.1},
  "mag":{"ok":1,"x":-1520.4,"y":623.8,"z":-9.0,"heading":157.7},
- "enc":[{"id":1,"cnt":12,"delta":1,"btn":0},{"id":2,"cnt":-3,"delta":0,"btn":1}]}
+ "enc":[{"id":1,"role":"R","uid":"4E001B00","cnt":12,"delta":1,"btn":0,"pc":7},
+        {"id":2,"role":"B","uid":"78001C00","cnt":-3,"delta":0,"btn":1,"pc":2}]}
 ```
 
 | キー | 内容 |
@@ -38,7 +39,10 @@ INA226 (0x41) と MLX90614 (0x5A) はアドレス非衝突のため MUX 不要�
 | `mag.x/y/z` | 地磁気 [µT]（App 16 星座盤の方位アライン用・要ハード/ソフトアイアン補正） |
 | `mag.heading` | 水平面 方位角 [deg]（傾き補正なし・未キャリブレーションの目安値） |
 | `enc[].cnt` | エンコーダ累積カウント (CoreS3 起動からの積算) |
-| `enc[].delta` | 直近周期の増分 / `btn` ノブ押下 (`1`=押下) |
+| `enc[].delta` | 直近周期の増分 |
+| `enc[].btn` | ノブ押下。FW 0.8.0〜は**前回の送信から一度でも押されたら `1`**（0.7.0 までは送信時の生値） |
+| `enc[].pc` | 押下回数の累積（FW 0.8.0〜）。ボタンを送信とは別に 15ms ごとに読み、0→1 を数える。受信側はこの差で押下を数える（`shared/input_encoder`） |
+| `enc[].role/uid` | 個体識別（UID を既知テーブルで解決した役割 `R`/`B`/`?`。配線順に左右されない） |
 
 CardputerZero 側は `shared/cores3_bridge/`(Python/pyserial) で `/dev/ttyACM*` を開いてパースする。
 
@@ -126,6 +130,12 @@ pio device monitor              # シリアルモニタ (115200)
 
 `platform = espressif32` / `board = m5stack-cores3` / `framework = arduino`。依存は `M5Unified` を固定。
 
+> ⚠️ **Windows で出力をファイルやパイプに流すと書き込みが固まる**（2026-11-30）。esptool 5.x の進捗バー
+> （`░`）を PlatformIO が cp932 で書き出せず `UnicodeEncodeError` で出力の読み取りが止まり、書き込みが
+> 途中で止まる。`PYTHONIOENCODING=utf-8 PYTHONUTF8=1 pio run -t upload` のように UTF-8 を指定する。
+> 途中で止まると CoreS3 は起動しなくなるが、リセットボタン約 3 秒長押し（内部の緑 LED 点灯）で
+> ダウンロードモードに入れて書き直せる。書き込み後はリセットボタンを短く 1 回押して通常起動に戻す。
+
 ## 実機検証 (HANDOFF §1.6.1 / §9)
 
 ### 確定済み (2026-06-24)
@@ -136,6 +146,7 @@ pio device monitor              # シリアルモニタ (115200)
 - [x] **MLX90614 = 0x5A**、Hub Unit U006 同居で衝突なし、実温度の読取確認 (t_obj/t_amb)
 - [x] **Chain Encoder ×2** = M5Chain ライブラリ連携（115200bps・device id 1 始まり・`getEncoderIncValue`/`getEncoderButtonStatus`）。**ライブ検証済み**: デイジーチェーン列挙 enc_num=2(CHAIN_OK)、上流 id=1／下流 id=2 の回転増分(delta)・押下(btn) を正しく取得。未接続時は CHAIN_TIMEOUT で `enc:[]` に degrade
 - [x] PlatformIO ビルド → USB-C 書込み (COM5) → USB CDC で JSON 送信まで動作
+- [x] **ノブ押下の取りこぼし対策（FW 0.8.0・2026-11-30）**: 0.7.0 は送信時（5Hz）にボタンを 1 回読むだけで、素早い押下を 10 回中 6 回しか送れなかった。15ms ごとに読んで `pc` を数える方式にし、赤の連打・青の短い押下とも 10/10。余計な数え上げ（チャタリング）なし、送信間隔は平均 204ms・最大 219ms で変化なし
 - [x] **INA226 実負荷精度**: 1kΩ + 3.6V Li-ion を OUT 端子に直列接続し検証。V=4.289V / I≈4.29mA（理論 4.289V÷1kΩ）/ P≈16mW（理論 ~19mW を Power_LSB=8mW で量子化）と一致。CAL=3200 校正を実負荷で確定（※10A 用シャントを数 mA で使うため低電流域は量子化が粗い）
 
 > ⚠️ **Hub Unit U006 は受動 Grove スプリッタ**（PaHUB のような I2C MUX ではない）。3 分岐は同一バス共有のため、アドレス非衝突の I2C デバイス同居専用。UART と I2C は混在不可。

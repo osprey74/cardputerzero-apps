@@ -3,7 +3,9 @@
 CoreS3 は 5Hz でエンコーダの累積カウント `cnt` とボタンの生値 `btn` を送る。
 ここではフレームごとに
   - 回転: 前回の `cnt` との差を役割（R=赤 / B=青）ごとに足す（フレームが欠けても総量は合う）
-  - 押下: `btn` が 0→1 になった回数を数える（チャタリングは debounce 秒以内を 1 回に）
+  - 押下: FW 0.8.0 以降は押下回数の累積 `pc` の差を足す（ファームが 15ms ごとに読んで数える）。
+          `pc` の無い旧 FW では `btn` が 0→1 になった回数を数える（チャタリングは debounce 秒以内を 1 回に）。
+          旧 FW は送信時（5Hz）にしか読まないため、200ms 未満の押下を取りこぼす
 を貯め、`drain()` で前回からの分を取り出してクリアする。
 
 シリアル I/O を持たないので、実機なしで単体テストできる（tests/）。
@@ -22,13 +24,17 @@ class EncoderAccumulator:
 
     max_jump: 1 フレームの `cnt` 差がこれを超えたら回転として数えない。
               CoreS3 の再起動などで `cnt` が 0 に戻ったときの大ジャンプを無視するため。
+    max_press_jump: 1 フレームの `pc` 差がこれを超えたら（または負なら）押下として数えない。
     """
 
     def __init__(self, debounce: float = 0.30, max_jump: int = 200,
+                 max_press_jump: int = 10,
                  clock: Callable[[], float] = time.monotonic):
         self._lock = threading.Lock()
         self._debounce = debounce
         self._max_jump = max_jump
+        self._max_press_jump = max_press_jump
+        self._prev_pc: dict = {}
         self._clock = clock
         self._rot = {r: 0 for r in ROLES}
         self._press = {r: 0 for r in ROLES}
@@ -56,7 +62,13 @@ class EncoderAccumulator:
                         self._rot[role] += d
                 self._prev_cnt[role] = e.cnt
                 btn = 1 if e.btn else 0
-                if btn and not self._prev_btn[role]:
+                pc = getattr(e, "pc", None)
+                if pc is not None:                       # FW 0.8.0〜: 押下回数の差
+                    prev_pc = self._prev_pc.get(role)
+                    if prev_pc is not None and 0 < pc - prev_pc <= self._max_press_jump:
+                        self._press[role] += pc - prev_pc
+                    self._prev_pc[role] = pc
+                elif btn and not self._prev_btn[role]:   # 旧 FW: btn の立ち上がり
                     if now - self._last_press_t[role] > self._debounce:
                         self._press[role] += 1
                         self._last_press_t[role] = now
@@ -65,6 +77,7 @@ class EncoderAccumulator:
             for role in ROLES:
                 if role not in seen:
                     self._prev_cnt.pop(role, None)
+                    self._prev_pc.pop(role, None)
                     self._prev_btn[role] = 0
             self.seen = seen
 
@@ -72,6 +85,7 @@ class EncoderAccumulator:
         """接続し直したときに呼ぶ。基準の `cnt` を捨てる（貯まった入力は残す）。"""
         with self._lock:
             self._prev_cnt.clear()
+            self._prev_pc.clear()
             self._prev_btn = {r: 0 for r in ROLES}
             self.seen = set()
 

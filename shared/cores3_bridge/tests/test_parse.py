@@ -58,12 +58,14 @@ def test_encoder_lookup_is_position_independent():
     # role/uid で引けば同じ個体を指す。
     swapped = parse_line(
         '{"enc":[{"id":1,"role":"B","uid":"78001C00","cnt":-24,"delta":0,"btn":0},'
-        '{"id":2,"role":"R","uid":"4E001B00","cnt":39,"delta":1,"btn":1}]}')
+        '{"id":2,"role":"R","uid":"4E001B00","cnt":39,"delta":1,"btn":1,"pc":7}]}')
     assert isinstance(swapped, Frame)
     red = swapped.encoder(role="R")
     assert red is not None and red.uid == "4E001B00"
     assert red.id == 2          # 物理位置は 2 に移動している
     assert red.pressed is True
+    assert red.pc == 7                              # FW 0.8.0〜の押下回数
+    assert swapped.encoder(role="B").pc is None     # 旧 FW 形式（pc 無し）
     # uid 引きでも一致
     assert swapped.encoder(uid="4e001b00").role == "R"
     assert set(swapped.by_role.keys()) == {"R", "B"}

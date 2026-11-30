@@ -9,8 +9,9 @@
 //   送信 JSON 例:
 //   {"bat":{"pct":85,"chg":1,"v":4.05},
 //    "ina":{"v":5.01,"i":0.123,"p":0.616},"ncir":{"t_obj":36.5,"t_amb":24.1},
-//    "enc":[{"id":1,"role":"R","uid":"A1B2C3D4","cnt":12,"delta":1,"btn":0},
-//           {"id":2,"role":"B","uid":"E5F6A7B8","cnt":-3,"delta":0,"btn":1}]}
+//    "enc":[{"id":1,"role":"R","uid":"A1B2C3D4","cnt":12,"delta":1,"btn":0,"pc":7},
+//           {"id":2,"role":"B","uid":"E5F6A7B8","cnt":-3,"delta":0,"btn":1,"pc":2}]}
+//    ※ btn=前回送信から一度でも押されたら 1 / pc=押下回数の累積 (FW 0.8.0〜・15ms ごとに読む)
 //    ※ id=チェーン上の位置(1始まり)・role/uid=個体識別(配線順非依存・UID で確定)
 //
 //   液晶 (常時表示・左右スワイプで 3 ページ切替・下部にページドット):
@@ -122,6 +123,13 @@ static Chain chain;             // M5Chain バスマスタ (Port C UART)
 // device id は 1 始まり。十分な余裕を持って 16 ノードまで対応。
 static constexpr uint16_t ENC_MAX = 16;
 static int32_t g_enc_count[ENC_MAX + 1] = {0};
+// ノブ押下: 送信 (5Hz) とは別に BTN_POLL_MS ごとに生値を読み、0→1 の回数を累積する。
+// 送信時に 1 回読むだけだと 200ms 未満の押下を取りこぼすため (2026-11-30 実測で 10 回中 6 回)。
+static constexpr uint32_t BTN_POLL_MS = 15;
+static uint32_t g_last_btn_poll_ms = 0;
+static uint8_t  g_enc_btn_now[ENC_MAX + 1]   = {0};  // 直近に読んだ生値
+static uint8_t  g_enc_btn_latch[ENC_MAX + 1] = {0};  // 前回送信から一度でも押されたか
+static uint32_t g_enc_press[ENC_MAX + 1]     = {0};  // 押下回数の累積 (JSON の "pc")
 
 // 直近の計測値 (描画と JSON で共用)。
 struct Readings {
@@ -181,7 +189,7 @@ static uint8_t g_enc_uid[ENC_MAX + 1][4] = {{0}};
 static bool    g_enc_uid_ok[ENC_MAX + 1] = {false};
 static int8_t  g_enc_ident[ENC_MAX + 1]  = {-1};  // ENC_IDENTITY index / -1=unknown
 
-#define FW_VERSION "0.7.0"   // App16 傾き補正用に加速度 (acc:{ok,x,y,z}) を JSON 送出
+#define FW_VERSION "0.8.0"   // ノブ押下を 15ms ごとに読み、押下回数 pc を JSON 送出 (短い押下の取りこぼし対策)
 
 // ---- IMU 水準器・下げ振り (内蔵 BMI270) ------------------------------------
 // 単体アプリ firmware/cores3-level と同じ角度ロジック。協働中も CoreS3 画面の
@@ -1588,6 +1596,18 @@ void loop() {
     }
   }
 
+  // ---- Chain Encoder の押下を短い間隔で読む (送信とは独立) ----
+  if (g_enc_num > 0 && now - g_last_btn_poll_ms >= BTN_POLL_MS) {
+    g_last_btn_poll_ms = now;
+    for (uint16_t id = 1; id <= g_enc_num && id <= ENC_MAX; id++) {
+      uint8_t b = 0;
+      if (chain.getEncoderButtonStatus(id, &b, 20) != CHAIN_OK) continue;
+      if (b && !g_enc_btn_now[id]) g_enc_press[id]++;   // 0→1 を 1 回と数える
+      if (b) g_enc_btn_latch[id] = 1;
+      g_enc_btn_now[id] = b;
+    }
+  }
+
   if (now - g_last_send_ms < SEND_INTERVAL_MS) return;
   g_last_send_ms = now;
 
@@ -1614,13 +1634,14 @@ void loop() {
   // ---- Chain Encoder (Port C UART・デイジーチェーン) ----
   // delta を積算して累積カウント(g_enc_count)を更新しつつ JSON 配列化。
   // device id は 1 始まり (id=1 が Master 直近のノード)。
-  char encbuf[360];
+  char encbuf[400];
   int off = snprintf(encbuf, sizeof(encbuf), "[");
-  for (uint16_t id = 1; id <= g_enc_num && id <= ENC_MAX && off < (int)sizeof(encbuf) - 96; id++) {
+  for (uint16_t id = 1; id <= g_enc_num && id <= ENC_MAX && off < (int)sizeof(encbuf) - 112; id++) {
     int16_t inc = 0;
-    uint8_t btn = 0;
     chain.getEncoderIncValue(id, &inc);     // 前回読取からの増分
-    chain.getEncoderButtonStatus(id, &btn); // ノブ押下状態 (生値)
+    // btn = 前回送信から一度でも押されたら 1 (押下の取りこぼし防止のラッチ)。pc = 押下回数の累積。
+    uint8_t btn = g_enc_btn_latch[id] | g_enc_btn_now[id];
+    g_enc_btn_latch[id] = 0;
     g_enc_count[id] += inc;
 
     // ナビ用エンコーダ(id=1): メニューは開かない (開くのは画面上の ≡ バーのタップのみ)。
@@ -1641,10 +1662,10 @@ void loop() {
     char role = (g_enc_ident[id] >= 0) ? ENC_IDENTITY[g_enc_ident[id]].role : '?';
     off += snprintf(encbuf + off, sizeof(encbuf) - off,
                     "%s{\"id\":%u,\"role\":\"%c\",\"uid\":\"%02X%02X%02X%02X\","
-                    "\"cnt\":%ld,\"delta\":%d,\"btn\":%u}",
+                    "\"cnt\":%ld,\"delta\":%d,\"btn\":%u,\"pc\":%lu}",
                     id > 1 ? "," : "", id, role,
                     g_enc_uid[id][0], g_enc_uid[id][1], g_enc_uid[id][2], g_enc_uid[id][3],
-                    (long)g_enc_count[id], inc, btn);
+                    (long)g_enc_count[id], inc, btn, (unsigned long)g_enc_press[id]);
   }
   snprintf(encbuf + off, sizeof(encbuf) - off, "]");
 

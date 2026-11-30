@@ -54,6 +54,7 @@ def _frame_from_dict(o: dict) -> Frame:
             cnt=int(e.get("cnt", 0)),
             delta=int(e.get("delta", 0)),
             btn=int(e.get("btn", 0)),
+            pc=int(e["pc"]) if e.get("pc") is not None else None,
         ))
     return Frame(bat=bat, ina=ina, ncir=ncir, mag=mag, acc=acc, encoders=encoders)
 

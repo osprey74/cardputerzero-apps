@@ -121,6 +121,7 @@
 | 2026-11-28 | **App16 星座盤の LCD 表示を調整（0.1.8）**。暗い星・星座線・DSO の色を落として明るい星を目立たせ、LCD の DSO は Messier 天体だけに絞った。星名・惑星・星座名のラベルは重ならないよう配置し、方位文字は画面内に収めた。実機で見え方を確認し、ランチャーから起動して確認（総司確認・§9 App16） |
 | 2026-11-28 | **App16 星座盤に HDMI 自動切替を実装（0.1.7）**。HDMI を挿すと 1920×1080 の詳細な全天図（約 1,400 星・星名・星座名・惑星・Messier 天体・惑星表）を出し、LCD は簡易ステータスに切り替わる。工場出荷イメージは HDMI 側でデスクトップ（labwc）が動いていて `/dev/fb1` に書いても出ないため、GTK3 の全画面ウィンドウで描く。リスト・拡大表示・キー一覧（新設の `H`）も HDMI に出し、`F`／`X` の単独押しで上下に。ランチャー経由で起動・抜き差し・終了を実機確認（§9 App16） |
 | 2026-11-30 | **`shared/input_encoder/` を実装し、App16 星座盤で Chain Encoder を内蔵方位と併用できるようにした（0.1.9）**。従来はエンコーダの読み取りが CoreS3 方位ソース（`--mag-port`）の中にしか無く、実機の `mag_source: "iio"`（内蔵 BMM150）ではノブ操作が効かなかった。回転累積・押下エッジ・デバウンスを `EncoderAccumulator`（純ロジック）に、CoreS3 の探索（`/dev/ttyACM*`）・読み取り・抜き差しへの追従を `CoreS3EncoderInput` に分け、サイドカーに `enc_source`（auto/cores3/off）・`enc_port` を追加。CoreS3 方位ソース使用時は同じポートの読み手を共用（1 ポート 1 リーダ）。受信中は MAP の情報パネルに `knob` を表示。状態遷移は PC のテストで確認し、開発機に挿した CoreS3（COM3）で赤・青の UID 認識と受信を確認。⚠️ FW はボタン生値を 5Hz で送るため短い押下を取りこぼす可能性あり（§9.4） |
+| 2026-11-30 | **Chain Encoder の素早い押下の取りこぼしを解消（cores3-frontend FW 0.8.0・App16 0.1.10）**。開発機で CoreS3 の生フレームを記録して切り分け、原因は FW が送信時（5Hz）にボタンの生値を 1 回読むだけだったことと確定（素早い押下 10 回中 6 回しか送られず、受信側のデバウンスでは 1 回も落としていない）。FW でボタンを 15ms ごとに読んで押下回数の累積 `pc` を送り、`btn` を前回送信からのラッチに変更。`cores3_bridge` の `Encoder.pc`、`input_encoder` は `pc` の差で数える（旧 FW は従来の `btn` の立ち上がり）。再測定で赤の連打・青の短い押下とも 10/10、チャタリングによる過大計数なし、送信間隔に変化なし。⚠️ Windows で `pio run -t upload` の出力をパイプ／ファイルへ流すと cp932 の `UnicodeEncodeError` で書き込みが固まる（`PYTHONIOENCODING=utf-8` で回避・firmware/cores3-frontend/README.md） |
 
 ---
 
@@ -4638,7 +4639,7 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
 - [x] **[App 16]** Chain Encoder を CoreS3 経由で内蔵方位と併用（**0.1.9・2026-11-30**）。方位は内蔵 BMM150（iio）のまま、操作は `shared/input_encoder` の `CoreS3EncoderInput` で受ける。`enc_source`（auto/cores3/off）・`enc_port`。CoreS3 が無ければキーボードのみで動き、抜き差しに追従。受信中は情報パネルに `knob`
   - 2026-11-30 開発機に挿した CoreS3（COM3）で `CoreS3EncoderInput` を実測: 1 周 ≒ 35 カウント（赤 +36／−38・青 +34）、普通の押下 5/5、**素早い押下は 5 回中 3 回**
   - ✅ 2026-11-30 CardputerZero 実機で確認（総司確認）: `knob` 表示、星座側（赤押下→リスト→赤回転→青押下で拡大→青回転で拡縮→青押下→赤押下）と惑星側（青押下→リスト→青回転→赤押下で拡大→赤回転で拡縮）の全操作、CoreS3 の抜き差しから数秒で復帰。感度は既定 2（1 周 ≒ 17 行）のままで可。割り当て（星座=赤起点・惑星=青起点の左右対称）は現状維持と決定
-  - ⬜ 残: 素早い押下の取りこぼしの原因特定（ファームの 5Hz 読み取りか、デバウンス 0.3 秒か）。CoreS3 の生の `btn` を記録して切り分け、必要ならデバウンス短縮か FW での押下ラッチ
+  - ✅ 素早い押下の取りこぼしを解消（2026-11-30・FW 0.8.0 の押下回数 `pc`・App16 0.1.10）。原因は FW の 5Hz 読み取りと確定（デバウンスは無関係）。再測定で 10/10
 - [x] **[App 16]** HDMI 接続検出（`/sys/class/drm/*/status`）→ LCD ⇔ 1080p フルスクリーン・プラネタリウムの自動レイアウト切替（**0.1.7・2026-11-28 実機で確認**）
   - **実機の構成**: HDMI は `card0`（vc4 KMS）の `card0-HDMI-A-1`、LCD は別の `card1`（SPI・`/dev/fb0`）。HDMI を挿すとカーネルが `/dev/fb1`（`vc4drmfb`・1920×1080・RGB565）を作るが、**工場出荷イメージは HDMI 側で Raspberry Pi OS のデスクトップ（lightdm → labwc・Wayland）が常に動いていて `card0` を握っているため、fb1 へ書いても画面に出ない**（デスクトップが表示されたまま）。`pi` から Wayland のソケット（`/run/user/1000/wayland-0`）と GTK3（`python3-gi`・工場出荷イメージに導入済み）が使える
   - **方式**: UI（`ui_fb/stellar_fb.py`）が HDMI の status を約 1 秒ごとに確認し、つながると全画面ウィンドウの表示プロセス（`ui_fb/hdmi_window.py`・GTK3）を起動。サイドカーへ `hdmi on W H` を送ると、サイドカーが詳細 Scene（`kind: "hdmi"`・`shared/star_catalog/scene_hdmi.py`）を 30 秒ごとに別の行で出す。デスクトップが無い場合は fb1 へ直接描く
@@ -4781,7 +4782,7 @@ CardputerZero 実機到着前に ClockworkPi uConsole (CM4 / Debian 11 / Python 
 - [ ] `shared/pahub/` ドライバの API 設計（PCA9548A チャネル切替、`select_channel(ch)` / `enable_channels(mask)` 等）※**直結方式の場合のみ使用**
 - [ ] `shared/input_encoder/` 共通入力ドライバの API 設計
   - ✅ **CoreS3 経由バックエンドを実装（2026-11-30・App16 で使用）**: `EncoderAccumulator`（フレーム列 → 役割 R/B ごとの回転累積・押下エッジ・デバウンス 0.3 秒・`cnt` の大ジャンプ無視）と `CoreS3EncoderInput`（`/dev/ttyACM*` 探索・背景スレッド・抜き差し追従・`status()`）。取り出しは `drain_input()` → `{red_rot, blue_rot, red_press, blue_press}`。下記のイベント型 API・`LedSet`・EXT UART 直結バックエンドは未実装
-  - ⚠️ FW（cores3-frontend 0.7.0）はボタンの生値を送信時（5Hz）に読むだけなので、200ms 未満の短い押下を取りこぼしうる。必要なら FW 側で押下をラッチ（次の送信まで保持）する
+  - ✅ 押下は FW 0.8.0 の `pc`（15ms ごとに読んだ押下回数の累積）の差で数える（2026-11-30）。旧 FW（0.7.0 まで）は送信時（5Hz）にしか読まず素早い押下を取りこぼすため、`btn` の立ち上がり＋デバウンスで代用
   - **バックエンド 2 系統（切替式）**: 第一推奨=**CoreS3 経由**（`shared/cores3_bridge/` 経由で Encoder 値を受信。Cap 装着の有無に関わらず利用可）／ 代替=**EXT 2.54-14P UART 直結**（Cap 非装着アプリのみ）
   - 想定利用元: App10 (周波数選択) / App11 (ホストリスト送り) / App13 (テスター)。CoreS3 経由なら App01〜09（Cap 使用アプリ含む）でも利用可
   - 抽象 API 要件:
