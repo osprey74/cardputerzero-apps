@@ -4637,7 +4637,7 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
   - ⬜ 残: 測位後に本体のシステム時計・RTC（RX8130CE）を合わせる処理は未実装（root 権限が必要）。標準 GPS アプリとは `/dev/serial0` を取り合うため同時使用不可
 - [x] **[App 16]** Chain Encoder を CoreS3 経由で内蔵方位と併用（**0.1.9・2026-11-30**）。方位は内蔵 BMM150（iio）のまま、操作は `shared/input_encoder` の `CoreS3EncoderInput` で受ける。`enc_source`（auto/cores3/off）・`enc_port`。CoreS3 が無ければキーボードのみで動き、抜き差しに追従。受信中は情報パネルに `knob`
   - 2026-11-30 開発機に挿した CoreS3（COM3）で `CoreS3EncoderInput` を実測: 1 周 ≒ 35 カウント（赤 +36／−38・青 +34）、普通の押下 5/5、**素早い押下は 5 回中 3 回**
-  - ⬜ 残: 実機（CardputerZero）でのノブ操作の目視確認と `enc_sensitivity` の調整
+  - ✅ 2026-11-30 CardputerZero 実機で確認（総司確認）: `knob` 表示、星座側（赤押下→リスト→赤回転→青押下で拡大→青回転で拡縮→青押下→赤押下）と惑星側（青押下→リスト→青回転→赤押下で拡大→赤回転で拡縮）の全操作、CoreS3 の抜き差しから数秒で復帰。感度は既定 2（1 周 ≒ 17 行）のままで可。割り当て（星座=赤起点・惑星=青起点の左右対称）は現状維持と決定
   - ⬜ 残: 素早い押下の取りこぼしの原因特定（ファームの 5Hz 読み取りか、デバウンス 0.3 秒か）。CoreS3 の生の `btn` を記録して切り分け、必要ならデバウンス短縮か FW での押下ラッチ
 - [x] **[App 16]** HDMI 接続検出（`/sys/class/drm/*/status`）→ LCD ⇔ 1080p フルスクリーン・プラネタリウムの自動レイアウト切替（**0.1.7・2026-11-28 実機で確認**）
   - **実機の構成**: HDMI は `card0`（vc4 KMS）の `card0-HDMI-A-1`、LCD は別の `card1`（SPI・`/dev/fb0`）。HDMI を挿すとカーネルが `/dev/fb1`（`vc4drmfb`・1920×1080・RGB565）を作るが、**工場出荷イメージは HDMI 側で Raspberry Pi OS のデスクトップ（lightdm → labwc・Wayland）が常に動いていて `card0` を握っているため、fb1 へ書いても画面に出ない**（デスクトップが表示されたまま）。`pi` から Wayland のソケット（`/run/user/1000/wayland-0`）と GTK3（`python3-gi`・工場出荷イメージに導入済み）が使える

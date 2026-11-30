@@ -40,7 +40,7 @@ M5Stack CardputerZero 向けに開発するアプリ群のモノレポ。方針�
 | 13 | `tester` | ★★★★☆ | INA226 DC 電圧/電流テスター (Grove I2C) | ほぼ未着手 |
 | 14 | `qr-toolkit` | ★★★★☆ | IMX219 カメラによる QR 読取・解析・構造学習（標準版限定） | 未着手（フォルダ未作成） |
 | 15 | `ncir_thermometer` | ★★★☆☆ | MLX90614 非接触温度センサ（CoreS3 の Port A に挿し USB で受信 / 業務点検・PC サーマル・料理補助） | 0.2.0 実装済み・Python・実機で CoreS3 経由の表示を確認（2026-11-28） |
-| 16 | `stellar-map` | ★★★☆☆ | オフライン星座盤（Skyfield＋HYG／内蔵 RTC・GNSS・NTP／HDMI プラネタリウム） | 0.1.9 実装済み・Python・実機で動作確認（HDMI 自動切替・LCD の明るさとラベル調整 2026-11-28）。CoreS3 経由の Chain Encoder 操作を追加（2026-11-30・実機でのノブ操作は未確認） |
+| 16 | `stellar-map` | ★★★☆☆ | オフライン星座盤（Skyfield＋HYG／内蔵 RTC・GNSS・NTP／HDMI プラネタリウム） | 0.1.9 実装済み・Python・実機で動作確認（HDMI 自動切替・LCD の明るさとラベル調整 2026-11-28）。CoreS3 経由の Chain Encoder 操作を追加（2026-11-30・実機で確認） |
 
 ## 想定リポジトリ構成
 
