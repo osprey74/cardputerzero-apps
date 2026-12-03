@@ -123,6 +123,7 @@
 | 2026-11-30 | **`shared/input_encoder/` を実装し、App16 星座盤で Chain Encoder を内蔵方位と併用できるようにした（0.1.9）**。従来はエンコーダの読み取りが CoreS3 方位ソース（`--mag-port`）の中にしか無く、実機の `mag_source: "iio"`（内蔵 BMM150）ではノブ操作が効かなかった。回転累積・押下エッジ・デバウンスを `EncoderAccumulator`（純ロジック）に、CoreS3 の探索（`/dev/ttyACM*`）・読み取り・抜き差しへの追従を `CoreS3EncoderInput` に分け、サイドカーに `enc_source`（auto/cores3/off）・`enc_port` を追加。CoreS3 方位ソース使用時は同じポートの読み手を共用（1 ポート 1 リーダ）。受信中は MAP の情報パネルに `knob` を表示。状態遷移は PC のテストで確認し、開発機に挿した CoreS3（COM3）で赤・青の UID 認識と受信を確認。⚠️ FW はボタン生値を 5Hz で送るため短い押下を取りこぼす可能性あり（§9.4） |
 | 2026-11-30 | **Chain Encoder の素早い押下の取りこぼしを解消（cores3-frontend FW 0.8.0・App16 0.1.10）**。開発機で CoreS3 の生フレームを記録して切り分け、原因は FW が送信時（5Hz）にボタンの生値を 1 回読むだけだったことと確定（素早い押下 10 回中 6 回しか送られず、受信側のデバウンスでは 1 回も落としていない）。FW でボタンを 15ms ごとに読んで押下回数の累積 `pc` を送り、`btn` を前回送信からのラッチに変更。`cores3_bridge` の `Encoder.pc`、`input_encoder` は `pc` の差で数える（旧 FW は従来の `btn` の立ち上がり）。再測定で赤の連打・青の短い押下とも 10/10、チャタリングによる過大計数なし、送信間隔に変化なし。⚠️ Windows で `pio run -t upload` の出力をパイプ／ファイルへ流すと cp932 の `UnicodeEncodeError` で書き込みが固まる（`PYTHONIOENCODING=utf-8` で回避・firmware/cores3-frontend/README.md） |
 | 2026-11-30 | **App05 BSAF クライアントを実装（0.1.0・Python）**。主系統を MQTT から **Bluesky 公開 API（`getAuthorFeed`・認証なし・標準ライブラリのみ）** に変更（総司確認・MQTT は Bot 側未実装のため保留）。同梱の Bot 定義 2 件（`jma-alert-bot`・`bsaf-kikikuru-bot`）を登録し、Bot 定義 JSON から BSAF タグ（type/value/target）のマルチセレクトのフィルタ画面を生成（既定は全国・全種別）。別の Bot からの同一タグを折り畳み、同じ Bot の同一タグ（別の火山の降灰予報など）は別扱い。受信ログ・接続状態表示・`self_url` による定義の更新確認。単体テスト 19 件。PC で実データ（60 件）の取得と表示を確認 |
+| 2026-12-03 | **本体の USB の構成を実機で確認（§9.1「USB の構成と同時接続」）**。CM0 の USB（USB 2.0）の先に 4 ポートのハブ（Genesys Logic `05e3:0610`）があり、Port 1＝内蔵有線 LAN・**Port 2＝USB-A・Port 3＝左の USB-C**（`lsusb -t` で 1 台ずつ挿して確認）。両者はハブの別ポートなので**電気的には同時に使える見込み**だが、**2 つのコネクタが隣り合っていて、CoreS3 と RTL-SDR のケーブルを物理的に同時に挿せない**（総司確認）。対策は短い延長ケーブルか L 字アダプタを第一候補とする。RTL-SDR にはカーネルの DVB-T ドライバ `dvb_usb_rtl28xxu` が自動で割り当てられることも確認 |
 
 ---
 
@@ -1785,6 +1786,8 @@ CardputerZero
             ├── 付属ディスコーンアンテナ (広帯域受信)
             └── 帯域別専用アンテナ (ADS-B: 1090 MHz、気象衛星: 137 MHz 等)
 ```
+
+> 📌 **2026-12-03 実機確認**: RTL-SDR は **USB-A（ハブの Port 2）** で認識された。左の USB-C（Port 3）は CoreS3 が使うが、**2 つのコネクタが隣り合っていて同時に挿せない**。延長ケーブルなどの対策と、DVB-T ドライバの blacklist が要る（§9.1「USB の構成と同時接続」）。
 
 #### 受信可能帯域と用途
 
@@ -4715,6 +4718,24 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
   - HANDOFF §3 App10「Python 読み取りサンプル」のコマンド仕様（0xAA55... 8byte）は**仮**のため要更新
 - [ ] **[App 10]** Chain Encoder × 2 連結時のアドレス割り当て・識別ロジックの検証
 - [ ] **[共通]** `shared/input_encoder/` の抽象 API が **CoreS3 経由バックエンド（USB CDC / JSON）と EXT UART 直結バックエンド（Chain Encoder）の両方**を切り替えられる設計になっているか早期検証（第一推奨= CoreS3 経由・App10/App13/App15 共通 / 代替= EXT UART 直結・Cap 非装着アプリのみ）
+
+#### USB の構成と同時接続（2026-12-03・実機で確認）
+
+`lsusb -t` を読み取りだけで実行し、機器を 1 台ずつ挿して、どのコネクタがハブのどのポートにつながっているかを確認した（USB Switch は Host）。
+
+| ハブのポート | つながっているもの | 確認した機器 | 速度 |
+|---|---|---|---|
+| （上流） | CM0 の USB（`dwc2`・1 ポート） → USB ハブ Genesys Logic `05e3:0610`（4 ポート） | — | 480M（USB 2.0） |
+| Port 1 | 内蔵の有線 LAN（`0fe6:9900`・`r8152`） | — | 480M |
+| **Port 2** | **USB-A** | RTL-SDR（`0bda:2838`） | 480M |
+| **Port 3** | **左側面の USB-C** | CoreS3（`303a:1001`・`/dev/ttyACM0`） | 12M |
+| Port 4 | 未確認（EXT Pin 1/3 の HAT USB＝USB4 と推定） | — | — |
+
+- **USB-A と左の USB-C はハブの別ポート**なので、電気的には同時に使える見込み（2 台同時の接続そのものはまだ試していない）。USB-A の端子の形にかかわらず、速度は USB 2.0。帯域は RTL-SDR（2.4Msps で約 4.8MB/s）と CoreS3 の CDC を合わせても足りる見込み
+- ⚠️ **2 つのコネクタが隣り合っていて、CoreS3 のケーブルと RTL-SDR を物理的に同時に挿せない**（総司確認）。CoreS3（経路 B）と App10 の RTL-SDR を同時に使うには対策が要る
+- ⚠️ 回路図 V0.6.1 p.10 のとおり、**USB-A と左の USB-C の電流は合計 1A まで**。CoreS3 は自分の電源で動かす（§1.6）。RTL-SDR V4 の実際の消費電流は未確認
+- [ ] **[USB・物理干渉]** 対策を決めて実機で 2 台同時の接続を確認する。候補（優先順）: ① 短い USB-A 延長ケーブル（オス・メス）か L 字の USB-C プラグで干渉を避ける ② どちらかのポートに USB ハブ（電源付きが望ましい・1A の制限は変わらない） ③ App10 は Cap を使わないので、CoreS3 と Grove の UART を直結する（CoreS3 の Port C は Chain Encoder が使っているため FW で別のピンに UART を割り当てる・5V はつながず GND／TX／RX のみ・受信先は `/dev/serial0`） ④ EXT の HAT USB（Port 4 と推定・`PYG1_HAT_SW` で切替・未検証）
+- [ ] **[App 10]** RTL-SDR を挿すとカーネルの DVB-T ドライバ `dvb_usb_rtl28xxu` が自動で割り当てられる（2026-12-03 確認）。librtlsdr を使うソフトはこのままでは `usb_claim_interface error -6` で失敗するのが一般的なため、ドライバを blacklist する（`sudo` が要るので総司様が実行）
 
 ### 9.2 ソフトウェア・ツールチェーン検証
 
