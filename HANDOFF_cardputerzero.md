@@ -4727,10 +4727,11 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
 |---|---|---|---|
 | （上流） | CM0 の USB（`dwc2`・1 ポート） → USB ハブ Genesys Logic `05e3:0610`（4 ポート） | — | 480M（USB 2.0） |
 | Port 1 | 内蔵の有線 LAN（`0fe6:9900`・`r8152`） | — | 480M |
-| **Port 2** | **USB-A** | RTL-SDR（`0bda:2838`） | 480M |
+| **Port 2** | **USB-A** | RTL-SDR（`0bda:2838`）・CoreS3 | 480M（CoreS3 は 12M） |
 | **Port 3** | **左側面の USB-C** | CoreS3（`303a:1001`・`/dev/ttyACM0`） | 12M |
 | Port 4 | 未確認（EXT Pin 1/3 の HAT USB＝USB4 と推定） | — | — |
 
+- **CoreS3 は USB-A（Port 2）でも動く**（2026-12-03 確認）。`/dev/ttyACM0` として認識され、`ncir`・`mag`・`acc`・`enc` のフレームと I2C 走査（`0x41`・`0x5A`）・INA226 の ID が届いた。**12M（Full Speed）は CoreS3（ESP32-S3）の USB の上限**で、左の USB-C でも同じ。送る量は数 KB/s（数百バイト×約 5 回／秒）で 12Mbps に対して十分に余裕がある。ハブが速度の違いを変換するため、同じハブの RTL-SDR（480M）を遅くすることもない見込み
 - **USB-A と左の USB-C はハブの別ポート**なので、電気的には同時に使える見込み（2 台同時の接続そのものはまだ試していない）。USB-A の端子の形にかかわらず、速度は USB 2.0。帯域は RTL-SDR（2.4Msps で約 4.8MB/s）と CoreS3 の CDC を合わせても足りる見込み
 - ⚠️ **2 つのコネクタが隣り合っていて、CoreS3 のケーブルと RTL-SDR を物理的に同時に挿せない**（総司確認）。CoreS3（経路 B）と App10 の RTL-SDR を同時に使うには対策が要る
 - ⚠️ 回路図 V0.6.1 p.10 のとおり、**USB-A と左の USB-C の電流は合計 1A まで**。CoreS3 は自分の電源で動かす（§1.6）。RTL-SDR V4 の実際の消費電流は未確認
