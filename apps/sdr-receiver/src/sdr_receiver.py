@@ -8,7 +8,7 @@ uConsole で作った受信部（bcl_log/bcl_log/sdr.py・ui.py の RX と SCOPE
 Chain Encoder（CoreS3 経由・あれば自動で使う）: 赤を回す=同調 / 青を回す=バンド /
       青を押す=RX では受信の開始・停止、SCOPE では幅 / 赤を押す=画面の切替
 キー: ←→（Z/C）同調 / ↑↓（F/X）同調×10 / B バンド（FM・MW・SW）/ Enter 受信の開始・停止 /
-      W スコープの幅（±144k・±12k）/ S 画面保存 / Q 終了
+      G ゲイン（自動→43.9→38.6→29.7→19.7dB・バンドを選ぶと AM は 43.9・FM は自動に戻る）/ W スコープの幅（±144k・±12k）/ S 画面保存 / Q 終了
 
 使い方:
   python3 sdr_receiver.py                          # 実機（ランチャーから起動）
@@ -69,8 +69,8 @@ def volume_label() -> str:
 
 
 HINTS = {
-    "RX": "←→同調 ↑↓×10 B:バンド Enter:受信 Tab:スコープ",
-    "SCOPE": "←→同調 ↑↓×10 B:バンド W:幅 Enter:受信 Tab:RX",
+    "RX": "←→同調 ↑↓×10 B:バンド G:ゲイン Enter:受信 Tab:SCOPE",
+    "SCOPE": "←→同調 ↑↓×10 B:バンド G:ゲイン W:幅 Tab:RX",
 }
 
 
@@ -111,6 +111,8 @@ class SdrApp:
             r.toggle()
         elif code == KEY["w"]:
             r.toggle_span()
+        elif code == KEY["g"]:
+            r.cycle_gain()
         elif code in (KEY["tab"], KEY["1"], KEY["2"]):
             self.view = {KEY["1"]: "RX", KEY["2"]: "SCOPE"}.get(code) or VIEWS[1 - VIEWS.index(self.view)]
         else:
@@ -174,8 +176,10 @@ class SdrApp:
 
     def _render_rx(self, d) -> None:
         r = self.rx
-        name, _f, mode, step, _k = r.band
+        name, _f, mode, step = r.band[:4]
         d.text((8, 20), "%s   %s   step %d kHz" % (name, mode, step), font=font(13), fill=THEME["accent"])
+        f = font(12, "mono")
+        d.text((312 - text_w(f, r.gain_label()), 21), r.gain_label(), font=f, fill=THEME["fg"])
         d.text((8, 38), r.freq_label(), font=font(34, "bold"), fill=THEME["fg"])
         bx, by, bw, bh = 8, 104, 250, 14
         d.rectangle((bx, by, bx + bw, by + bh), outline=THEME["line"])
@@ -185,14 +189,21 @@ class SdrApp:
             d.rectangle((bx + 1, by + 1, bx + 1 + int((bw - 2) * lvl), by + bh - 1), fill=col)
         d.text((bx + bw + 6, by - 1), "SIG", font=font(12), fill=THEME["dim"])
         if r.running:
-            d.text((8, 124), "IQ %.1f dB" % r.level_db, font=font(11, "mono"), fill=THEME["dim"])
+            f = font(11, "mono")
+            t = "IQ %.1f dB" % r.level_db
+            if r.band[4] == "am":
+                t += "   S/N %.0f dB" % r.snr_db
+            d.text((8, 124), t, font=f, fill=THEME["dim"])
+            if r.overload:                         # 入口の飽和（G でゲインを下げる目安）
+                d.text((312 - text_w(f, "OVL"), 124), "OVL", font=f, fill=THEME["bad"])
         self._status(d, 136)
 
     def _render_scope(self, img, d) -> None:
         r = self.rx
         d.text((6, 17), "%s %s" % (r.band[0], r.freq_label()), font=font(12), fill=THEME["fg"])
         f = font(11, "mono")
-        d.text((316 - text_w(f, r.span_label()), 18), r.span_label(), font=f, fill=THEME["dim"])
+        right = r.gain_label().replace("GAIN ", "G ") + "  " + r.span_label()
+        d.text((316 - text_w(f, right), 18), right, font=f, fill=THEME["bad"] if r.overload else THEME["dim"])
         if not r.running and self.seq <= 0:
             self._status(d, 60)
             return

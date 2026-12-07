@@ -37,6 +37,7 @@ if _lib is not None:
     for _fn in ("rtlsdr_set_sample_rate", "rtlsdr_set_center_freq"):
         getattr(_lib, _fn).argtypes = [_dev_p, ctypes.c_uint32]
     _lib.rtlsdr_set_tuner_gain_mode.argtypes = [_dev_p, ctypes.c_int]
+    _lib.rtlsdr_set_tuner_gain.argtypes = [_dev_p, ctypes.c_int]
     _lib.rtlsdr_reset_buffer.argtypes = [_dev_p]
     _lib.rtlsdr_read_sync.argtypes = [_dev_p, ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
     _lib.rtlsdr_close.argtypes = [_dev_p]
@@ -74,6 +75,14 @@ class RtlSdr:
 
     def set_center_freq(self, hz: int) -> None:
         _lib.rtlsdr_set_center_freq(self._dev, hz)
+
+    def set_gain(self, tenth_db: int | None) -> None:
+        """None で自動ゲイン。数値は 0.1dB 単位（43.9dB なら 439）。読みの合間に呼ぶこと。"""
+        if tenth_db is None:
+            _lib.rtlsdr_set_tuner_gain_mode(self._dev, 0)
+        else:
+            _lib.rtlsdr_set_tuner_gain_mode(self._dev, 1)    # 1 = 手動
+            _lib.rtlsdr_set_tuner_gain(self._dev, int(tenth_db))
 
     def reset_buffer(self) -> None:
         _lib.rtlsdr_reset_buffer(self._dev)

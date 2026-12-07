@@ -1,6 +1,6 @@
 {
   "package_name": "sdr-receiver",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "app_name": "SDR Receiver",
   "bin_name": "sdr-receiver",
   "description": "App10 SDR receiver: RTL-SDR FM/MW/SW reception with spectrum and waterfall (receive only). Framebuffer UI, 320x170.",

@@ -9,6 +9,13 @@ uConsole 版（bcl_log/bcl_log/sdr.py）を CardputerZero 向けに移したも�
   FM は 200kHz 幅で 288kHz の中にずらす余地がないので、uConsole 版と同じく中央で受ける
 - AM は局の幅（±5kHz）だけ切り出してから包絡線を取る（帯域全体の包絡線だと隣の局が混ざる）
 - デバイスはアプリ終了まで閉じない。受信の ON/OFF は読み取りと音声だけを止める
+- ゲインは自動と固定を G で切り替える。15m ワイヤーでは自動ゲインが入口を飽和させ（IQ −1〜−4dB）、
+  AM は固定 43.9dB で S/N が自動より 12〜14dB 良く、自動では聞き取れなかった局が聞き取れた（2026-12-07 実機）。
+  そのためバンドを選ぶと、AM は 43.9dB、FM は自動に戻る
+- OVL（入口の飽和）は、8 ビットの上限・下限（0・255）に張り付いたサンプルの割合で判定し、2 秒保持する。
+  平均電力のしきい値で判定すると、境目で表示がちらついた（2026-12-07 実機）
+- AM の SIG は局の幅（±5kHz）の電力と帯域全体の雑音の床（中央値）の比で測る。帯域全体の電力で測ると、
+  飽和しているときは局が無くても振り切れていた（2026-12-07 実機で確認）。FM は従来どおり帯域全体の電力
 """
 from __future__ import annotations
 
@@ -31,14 +38,20 @@ BLOCK = 29_184                    # 1 回に読むサンプル数（約 0.1 秒�
 AM_OFFSET_HZ = 60_000             # AM で局からずらす量（BLOCK 内でちょうど整数周期になる値）
 assert BLOCK % DEC == 0 and (BLOCK * 2) % 512 == 0 and AM_OFFSET_HZ * BLOCK % SAMPLE_RATE == 0
 
-# (名前, 既定 kHz, 表示モード, 1 ステップ kHz, 復調)
+# (名前, 既定 kHz, 表示モード, 1 ステップ kHz, 復調, 既定ゲイン 0.1dB 単位・None は自動)
 BANDS = [
-    ("FM", 80400, "WFM", 100, "fm"),
-    ("MW", 594, "AM", 9, "am"),
-    ("SW", 6055, "AM", 5, "am"),
+    ("FM", 80400, "WFM", 100, "fm", None),
+    ("MW", 567, "AM", 9, "am", 439),
+    ("SW", 6055, "AM", 5, "am", 439),
 ]
 
-SIG_DB_LO, SIG_DB_HI = -24.0, 2.0          # S メータ（IQ 電力 dB → 0..1）。uConsole の実測値
+SIG_DB_LO, SIG_DB_HI = -24.0, 2.0          # FM の S メータ（IQ 電力 dB → 0..1）。uConsole の実測値
+SNR_DB_LO, SNR_DB_HI = 3.0, 40.0           # AM の S メータ（局の幅の電力 / 雑音の床 dB → 0..1）
+AM_HALF_BW_HZ = 5_000                      # AM の局の幅（片側）。AmDemod の切り出しと同じ
+CLIP_OVL = 0.001                           # 0・255 に張り付いたサンプルがこの割合を超えたら OVL（0.1%）
+OVL_HOLD_S = 2.0                           # OVL を点けたままにする時間
+# ゲインの選択肢（0.1dB 単位・None は自動）。値は R828D が受け付ける段（rtl_test の一覧）から選ぶ
+GAINS = [None, 439, 386, 297, 197]
 FFT_N = 4096
 SPEC_COLS = 320
 ZOOM_BINS = round(24_000 / (SAMPLE_RATE / FFT_N))   # ズーム時に見せる中央のビン数（±12kHz）
@@ -134,6 +147,9 @@ class DemoSource:
     def set_center_freq(self, hz: int) -> None:
         self.center = hz
 
+    def set_gain(self, tenth_db) -> None:
+        pass
+
     def reset_buffer(self) -> None:
         pass
 
@@ -170,7 +186,12 @@ class Receiver:
         self.band_idx = 0
         self.freq_khz = BANDS[0][1]
         self.level = 0.0
-        self.level_db = -99.0
+        self.level_db = -99.0          # 帯域全体の電力（dB・0 が 8 ビットの上限付近）
+        self.snr_db = 0.0              # AM: 局の幅の電力 / 雑音の床（dB）
+        self.gain_idx = 0
+        self._pending_gain = None
+        self.clip_frac = 0.0           # 0・255 に張り付いたサンプルの割合（直近のブロック）
+        self._ovl_until = 0.0
         self.error = ""
         self.spectrum = np.full(SPEC_COLS, SPEC_DB_LO, dtype=np.float32)
         self.spec_seq = 0
@@ -185,6 +206,7 @@ class Receiver:
         self._aplay = None
         self._demod = FmDemod()
         self._win = np.hanning(FFT_N).astype(np.float32)
+        self._snr_bins = round(AM_HALF_BW_HZ / (SAMPLE_RATE / FFT_N))
         # AM で局を中央へ戻すミキサー（BLOCK でちょうど整数周期なので毎回同じ表を使える）
         self._mix = np.exp(2j * np.pi * AM_OFFSET_HZ * np.arange(BLOCK) / SAMPLE_RATE).astype(np.complex64)
 
@@ -205,6 +227,14 @@ class Receiver:
     def span_label(self) -> str:
         return "±12 kHz" if self.span_zoom else "±%d kHz" % (SAMPLE_RATE // 2000)
 
+    def gain_label(self) -> str:
+        g = GAINS[self.gain_idx]
+        return "GAIN AUTO" if g is None else "GAIN %.1f" % (g / 10.0)
+
+    @property
+    def overload(self) -> bool:
+        return self.running and time.monotonic() < self._ovl_until
+
     def _offset_hz(self) -> int:
         return AM_OFFSET_HZ if self.band[4] == "am" else 0
 
@@ -216,10 +246,16 @@ class Receiver:
         self.band_idx = (self.band_idx + delta) % len(BANDS)
         self.freq_khz = self.band[1]
         self._pending_freq = self._center_hz()
+        self.gain_idx = GAINS.index(self.band[5])
+        self._pending_gain = self.gain_idx
 
     def tune(self, steps: int) -> None:
         self.freq_khz = max(1, self.freq_khz + steps * self.band[3])
         self._pending_freq = self._center_hz()
+
+    def cycle_gain(self, delta: int = 1) -> None:
+        self.gain_idx = (self.gain_idx + delta) % len(GAINS)
+        self._pending_gain = self.gain_idx
 
     def toggle_span(self) -> None:
         self.span_zoom = not self.span_zoom
@@ -233,6 +269,8 @@ class Receiver:
         if self._src is None:                     # 初回だけ開く（以後は閉じない）
             try:
                 self._src = self.source_factory(SAMPLE_RATE, self._center_hz())
+                if GAINS[self.gain_idx] is not None:
+                    self._src.set_gain(GAINS[self.gain_idx])
             except Exception as e:  # noqa: BLE001
                 self.error = str(e)
                 return
@@ -294,6 +332,12 @@ class Receiver:
                     self._src.set_center_freq(hz)
                 except Exception:  # noqa: BLE001
                     pass
+            if self._pending_gain is not None:
+                idx, self._pending_gain = self._pending_gain, None
+                try:
+                    self._src.set_gain(GAINS[idx])
+                except Exception:  # noqa: BLE001
+                    pass
             if self._reset:
                 self._reset = False
                 self._src.reset_buffer()
@@ -317,15 +361,23 @@ class Receiver:
                 continue
             if len(raw) != BLOCK * 2 or not self._on:
                 continue
+            b = np.frombuffer(raw, dtype=np.uint8)
+            self.clip_frac = (np.count_nonzero(b == 0) + np.count_nonzero(b == 255)) / len(b)
+            if self.clip_frac > CLIP_OVL:
+                self._ovl_until = time.monotonic() + OVL_HOLD_S
             x = iq_from_bytes(raw)
             f = x.view(np.float32)
             p = float(np.dot(f, f)) / len(x) + 1e-9
             self.level_db = 10.0 * math.log10(p)
-            lvl = (self.level_db - SIG_DB_LO) / (SIG_DB_HI - SIG_DB_LO)
-            self.level = 0.6 * self.level + 0.4 * max(0.0, min(1.0, lvl))
             if self.band[4] == "am":
                 x *= self._mix
-            self._update_spectrum(x)
+            snr = self._update_spectrum(x)
+            if self.band[4] == "am":
+                self.snr_db = snr
+                lvl = (snr - SNR_DB_LO) / (SNR_DB_HI - SNR_DB_LO)
+            else:
+                lvl = (self.level_db - SIG_DB_LO) / (SIG_DB_HI - SIG_DB_LO)
+            self.level = 0.6 * self.level + 0.4 * max(0.0, min(1.0, lvl))
             if self.band[4] != kind:              # バンドが変わったらフィルタの状態も作り直す
                 kind = self.band[4]
                 self._demod = FmDemod() if kind == "fm" else AmDemod()
@@ -337,12 +389,17 @@ class Receiver:
                 except (BrokenPipeError, ValueError, OSError):
                     pass
 
-    def _update_spectrum(self, x: np.ndarray) -> None:
+    def _update_spectrum(self, x: np.ndarray) -> float:
+        """スペクトラムを更新し、中央（局）の ±AM_HALF_BW_HZ の平均電力と雑音の床（全ビンの中央値）の比 dB を返す。"""
         X = np.fft.fftshift(np.fft.fft(x[:FFT_N] * self._win))
-        psd = 20.0 * np.log10(np.abs(X) / FFT_N + 1e-9)
+        pw = (X.real * X.real + X.imag * X.imag)
+        c, h = FFT_N // 2, self._snr_bins
+        snr = 10.0 * math.log10(float(pw[c - h:c + h + 1].mean()) / (float(np.median(pw)) + 1e-12) + 1e-12)
+        psd = 10.0 * np.log10(pw / (FFT_N * FFT_N) + 1e-18)
         if self.span_zoom:
             c, h = FFT_N // 2, ZOOM_BINS // 2
             psd = psd[c - h:c + h]
         xp = np.linspace(0, len(psd) - 1, SPEC_COLS)
         self.spectrum = np.interp(xp, np.arange(len(psd)), psd).astype(np.float32)
         self.spec_seq += 1
+        return snr
