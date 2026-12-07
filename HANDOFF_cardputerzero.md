@@ -124,6 +124,7 @@
 | 2026-11-30 | **Chain Encoder の素早い押下の取りこぼしを解消（cores3-frontend FW 0.8.0・App16 0.1.10）**。開発機で CoreS3 の生フレームを記録して切り分け、原因は FW が送信時（5Hz）にボタンの生値を 1 回読むだけだったことと確定（素早い押下 10 回中 6 回しか送られず、受信側のデバウンスでは 1 回も落としていない）。FW でボタンを 15ms ごとに読んで押下回数の累積 `pc` を送り、`btn` を前回送信からのラッチに変更。`cores3_bridge` の `Encoder.pc`、`input_encoder` は `pc` の差で数える（旧 FW は従来の `btn` の立ち上がり）。再測定で赤の連打・青の短い押下とも 10/10、チャタリングによる過大計数なし、送信間隔に変化なし。⚠️ Windows で `pio run -t upload` の出力をパイプ／ファイルへ流すと cp932 の `UnicodeEncodeError` で書き込みが固まる（`PYTHONIOENCODING=utf-8` で回避・firmware/cores3-frontend/README.md） |
 | 2026-11-30 | **App05 BSAF クライアントを実装（0.1.0・Python）**。主系統を MQTT から **Bluesky 公開 API（`getAuthorFeed`・認証なし・標準ライブラリのみ）** に変更（総司確認・MQTT は Bot 側未実装のため保留）。同梱の Bot 定義 2 件（`jma-alert-bot`・`bsaf-kikikuru-bot`）を登録し、Bot 定義 JSON から BSAF タグ（type/value/target）のマルチセレクトのフィルタ画面を生成（既定は全国・全種別）。別の Bot からの同一タグを折り畳み、同じ Bot の同一タグ（別の火山の降灰予報など）は別扱い。受信ログ・接続状態表示・`self_url` による定義の更新確認。単体テスト 19 件。PC で実データ（60 件）の取得と表示を確認 |
 | 2026-12-03 | **本体の USB の構成を実機で確認（§9.1「USB の構成と同時接続」）**。CM0 の USB（USB 2.0）の先に 4 ポートのハブ（Genesys Logic `05e3:0610`）があり、Port 1＝内蔵有線 LAN・**Port 2＝USB-A・Port 3＝左の USB-C**（`lsusb -t` で 1 台ずつ挿して確認）。両者はハブの別ポートなので**電気的には同時に使える見込み**だが、**2 つのコネクタが隣り合っていて、CoreS3 と RTL-SDR のケーブルを物理的に同時に挿せない**（総司確認）。対策は短い延長ケーブルか L 字アダプタを第一候補とする。RTL-SDR にはカーネルの DVB-T ドライバ `dvb_usb_rtl28xxu` が自動で割り当てられることも確認 |
+| 2026-12-07 | **App02 にレンジテスト受信を実装（0.1.0・Python）＋ C6L に固定点モードを追加（Nostos）**。固定点の C6L が 10 秒ごとに送る Nostos ビーコンを Cap LoRa-1262 で受け、同じ Cap の GPS で距離・RSSI・SNR・到達率を記録。室内の窓際で 30 分・177 通を欠けなく受信し、距離も記録できた。屋外での計測は未実施（§3 App02「レンジテスト（Nostos ビーコン版）」）。 |
 | 2026-12-07 | **Cap LoRa-1262 の交換品が到着**。Cap の 5V を入れると 0.39 秒後から `/dev/serial0` に NMEA が届き、触れずに 20 秒間途切れず受信（161 行・GP 系の RMC／GGA／GSA／GSV など）。GPS ロガー（設定を `"grove"` から `"auto"` へ）が Cap を使い、衛星 5 個で測位（総司確認）。星座盤の設定も `"auto"` に戻した。Grove の GPS ユニットを C6L へ戻し、SX1262 で C6L のビーコン（ダブルクリックによる送信 3 回）を 3 通とも受信（CRC 正常・室内近距離で −48dBm）。交換品の Cap は GPS・LoRa とも正常（§9.1）。 |
 
 ---
@@ -1192,6 +1193,24 @@ SX1262 を使い CardputerZero を Meshtastic 互換のオフグリッド通信�
 - [ ] BSAF v1 アラートパケット受信・表示
 - [ ] 中継 (Router) モード動作
 - [ ] Wi-Fi ゲートウェイ (LoRa ↔ MQTT ブリッジ)
+- [x] レンジテスト受信（0.1.0・Python・2026-12-07）: 固定点の C6L（Nostos ビーコン・固定点モード）を Cap LoRa-1262 の SX1262 で受け、同じ Cap の GPS で自位置を取って、距離・RSSI・SNR・到達率を表示・記録（`~/lora_rangetest/rt_<日時>.csv`／`.gpx`）。受信のみ。屋外での到達距離の計測は未実施
+
+#### レンジテスト（Nostos ビーコン版・2026-12-07）
+
+下の「到達距離フィールド計測ツール」の構成（Meshtastic Range Test＋PaperMono＋Garmin GPX）に代わり、両端とも自前で測位する構成にした。
+
+```
+[C6L・固定点]                                  [CardputerZero・持ち歩き]
+ Nostos ビーコン 923.0MHz/SF9/+6dBm  ──LoRa──▶  Cap LoRa-1262 の SX1262 で受信（受信のみ）
+ フレームに C6L 自身の位置（Unit GPS）          同じ Cap の GPS で自分の位置
+ 固定点モード: 10 秒ごとに送信                  受信ごとに距離・RSSI・SNR・通番を記録して表示
+```
+
+- **送信側**: Nostos リポジトリ `firmware/c6l-beacon` の `env:c6l-beacon-fixed`（`FIXED_INTERVAL_S=10`）。移動の有無に関係なく 10 秒ごとに送る。RF は本番と同じ（923.0MHz・125kHz・+6dBm・毎回キャリアセンス）。1 回 164.9ms×360 回＝1 時間に約 59 秒で、送信時間の総量 360 秒以下（Nostos `docs/COMPLIANCE.md`）。テスト後は `env:c6l-beacon` に戻す
+- **受信側**: `apps/lora-mesh-node/src/lora_rangetest.py`（ランチャー名 LoRa Range Test）。距離は、フレームに載る C6L の位置（HOME フレームは除く）と自分の位置から受信時に計算する。両方が測位していないと距離は空欄
+- **記録**: CSV は Meshtastic Range Test と同じ列に `seq8,flags,rx_lat,rx_lon,tx_lat,tx_lon` を足した形。通番（0〜255 で巡回）は通し番号に直して `num`／`payload` に入れる。`tools/rangetest_analyze.py` は `--fixed` を省略すると `tx_lat`／`tx_lon` の中央値を固定局の位置に使う。⚠️ 記録には C6L の座標が入るので、リポジトリや公開物に載せない
+- **実機で確認（2026-12-07・室内の窓際・両機を約 10m 離して設置）**: 約 30 分で 177 通を通番の欠けなく受信（到達率 100%・−57dBm・SNR +11dB 前後）。距離は 156 通で 8〜11m を記録（最初の約 20 通は CardputerZero の GPS が測位する前）。CardputerZero の GPS は起動から測位まで約 3 分。同じ Cap の GPS（UART）と SX1262（SPI）は同時に使えた
+- **注意**: 受信アプリを 2 つ同時に起動すると、後の方は GPIO を取れずに起動に失敗する（`Device or resource busy`）
 
 #### 自宅 LoRa ゲートウェイ構成
 

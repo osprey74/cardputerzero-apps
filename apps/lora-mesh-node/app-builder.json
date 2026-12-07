@@ -1,0 +1,9 @@
+{
+  "package_name": "lora-mesh-node",
+  "version": "0.1.0",
+  "app_name": "LoRa Range Test",
+  "bin_name": "lora-mesh-node",
+  "description": "App02 LoRa range test receiver: receives Nostos beacons from a fixed C6L with the Cap LoRa-1262 SX1262 and logs distance, RSSI, SNR and delivery rate with the Cap GPS (receive only). Framebuffer UI, 320x170.",
+  "runtime": "legacy-deb-only",
+  "caps": ["keyboard", "filesystem"]
+}

@@ -27,7 +27,7 @@ M5Stack CardputerZero 向けに開発するアプリ群のモノレポ。方針�
 | ID | アプリ | 優先度 | 主機能 | 現状（2026-11-19） |
 |---|---|---|---|---|
 | 01 | `gps-logger` | ★★★★★ | AT6668 GNSS による GPX ロガー（天球図・軌跡・統計） | 0.1.0 実装済み・Python・実機で測位確認 |
-| 02 | `lora-mesh-node` | ★★★★☆ | SX1262 + Meshtastic 互換ノード | 受信確認ツールのみ（Cap LoRa-1262 の交換品は 2026-12-07 到着・GPS と LoRa の受信を実機で確認） |
+| 02 | `lora-mesh-node` | ★★★★☆ | SX1262 + Meshtastic 互換ノード | 0.1.0 レンジテスト受信を実装・Python・実機で動作確認（室内 2026-12-07）。屋外の計測は未実施。Cap LoRa-1262 の交換品で GPS と LoRa の受信を確認 |
 | 03 | `nfc-toolkit` | ★★★★☆ | ST25R3916 による NFC 学習ツール（Cap CC1101） | 未着手 |
 | 04 | `subghz-sniffer` | ★★★☆☆ | CC1101 Sub-GHz 受信解析（Cap CC1101） | 未着手 |
 | 05 | `bsaf-client` | ★★★★☆ | BSAF v1 防災アラート受信（Bluesky 公開 API・BSAF タグのフィルタ） | 0.1.0 実装済み・Python・実機で動作確認（起動・フィルタ・設定の保存 2026-11-30） |
@@ -53,7 +53,7 @@ cardputerzero-apps/
 ├── README.md / README.ja.md
 ├── apps/                        # アプリごとに src/・packaging/・app-builder.json・README.md
 │   ├── gps-logger/              # App01 0.1.0（Python）
-│   ├── lora-mesh-node/          # App02 受信確認ツール（tools/）
+│   ├── lora-mesh-node/          # App02 0.1.0 レンジテスト受信（Python）＋受信確認・解析ツール（tools/）
 │   ├── nfc-toolkit/             # App03（空）
 │   ├── subghz-sniffer/          # App04（空）
 │   ├── bsaf-client/             # App05 0.1.0（Python・Bluesky 公開 API・bots/ に Bot 定義を同梱）
@@ -87,7 +87,7 @@ cardputerzero-apps/
 
 ## 技術スタック
 
-- **言語**: 方針は Rust 第一・C フォールバック（HANDOFF §2.7.6）。ただし開発機にも実機にも aarch64 Linux 向けの Rust ビルド環境がまだ無く、**実装済みのアプリ（App01・05・07・11・15・16）はすべて Python**（2026-11-19 総司様の判断で例外として記録）。依存は工場出荷イメージにある Python 3.13・Pillow・numpy のみとし、`apt` での追加導入を避ける
+- **言語**: 方針は Rust 第一・C フォールバック（HANDOFF §2.7.6）。ただし開発機にも実機にも aarch64 Linux 向けの Rust ビルド環境がまだ無く、**実装済みのアプリ（App01・02・05・07・11・15・16）はすべて Python**（2026-11-19 総司様の判断で例外として記録）。依存は工場出荷イメージにある Python 3.13・Pillow・numpy のみとし、`apt` での追加導入を避ける
 - **UI**: LVGL・SDL2 は使わない。LCD は `/dev/fb0` へ直接描画（320×170・RGB565）、キーボードは evdev（`tca8418c`）を直接読む（HANDOFF §4.2.1）。共通部品は `shared/fb_ui`（日本語は Noto Sans CJK・F/X/C/Z の単独押しもカーソル扱い）。標準ランチャー自体は LVGL 製
 - **ランタイム**: `legacy-deb-only`（単体起動。`lvgl-dlopen` は不採用）。登録は `/usr/share/APPLaunch/applications/<name>.desktop`
 - **パッケージ**: `scripts/pack_deb.sh apps/<app>` で `.deb` を作る（`packaging/{meta.env,build.sh,stage.sh,launcher.sh,postinst}`）。開発機に `dpkg-deb` が無いため実機上で実行する。czdev CLI（CardputerZero-AppBuilder）は使っていない

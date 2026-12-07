@@ -449,6 +449,16 @@ def _use_jp_font() -> None:
 # --------------------------------------------------------------------------- #
 # main
 # --------------------------------------------------------------------------- #
+def fixed_from_csv(path: Path) -> tuple[float, float] | None:
+    """CSV の tx_lat/tx_lon 列(送信側が自分で測った位置)の中央値。列が無ければ None。"""
+    with path.open(newline="", encoding="utf-8", errors="replace") as f:
+        pts = [(float(r["tx_lat"]), float(r["tx_lon"])) for r in csv.DictReader(f)
+               if r.get("tx_lat") and r.get("tx_lon")]
+    if not pts:
+        return None
+    return float(np.median([p[0] for p in pts])), float(np.median([p[1] for p in pts]))
+
+
 def parse_fixed(s: str) -> tuple[float, float]:
     lat, lon = (float(x) for x in s.split(","))
     return lat, lon
@@ -458,8 +468,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--gpx", required=True, type=Path, help="Garmin 等の GPX トラック")
     ap.add_argument("--csv", required=True, type=Path, help="Meshtastic rangetest.csv")
-    ap.add_argument("--fixed", required=True, type=parse_fixed,
-                    help="固定局(C6L)座標 'lat,lon' 例 43.06417,141.34694")
+    ap.add_argument("--fixed", type=parse_fixed, default=None,
+                    help="固定局(C6L)座標 'lat,lon' 例 43.06417,141.34694。"
+                         "省略時は CSV の tx_lat/tx_lon 列(App02 lora_rangetest の記録)の中央値")
     ap.add_argument("--out-dir", type=Path, default=Path("./rangetest_out"))
     ap.add_argument("--rx-clock-offset", type=float, default=0.0,
                     help="受信機時計の補正[秒](RX 時刻に加算)")
@@ -473,6 +484,12 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     _use_jp_font()
+
+    if args.fixed is None:
+        args.fixed = fixed_from_csv(args.csv)
+        if args.fixed is None:
+            print("[error] --fixed が無く、CSV にも tx_lat/tx_lon がありません", file=sys.stderr)
+            return 1
 
     times, lats, lons = load_gpx(args.gpx)
     track = Track(times, lats, lons)

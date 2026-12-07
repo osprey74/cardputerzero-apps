@@ -16,7 +16,7 @@ pip install -r requirements.txt
 | --- | --- | --- |
 | `rangetest.csv` | 移動局(PaperMono) Range Test **receiver** | `time,sender,rx_snr,num,rx_rssi,distance,hop_limit,payload`。連番は payload の整数から抽出 |
 | GPX トラック | Garmin GPSMAP 67i 等 | 記録間隔は**時間ベース1秒**推奨。時刻は UTC(Z) |
-| 固定局座標 | 67i でウェイポイント等 | `lat,lon`(10進) |
+| 固定局座標 | 67i でウェイポイント等 | `lat,lon`(10進)。App02 の `lora_rangetest` の記録なら省略可(CSV の `tx_lat`/`tx_lon` の中央値を使う) |
 
 > ⚠️ **時計合わせが命**: receiver の RTC が UTC に同期していないと突合がズレる。出発前に
 > Meshtastic アプリ等で時刻同期を。ズレが既知なら `--rx-clock-offset <秒>` で補正。実行時に
