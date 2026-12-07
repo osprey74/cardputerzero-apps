@@ -128,6 +128,7 @@
 | 2026-12-07 | **Cap LoRa-1262 の交換品が到着**。Cap の 5V を入れると 0.39 秒後から `/dev/serial0` に NMEA が届き、触れずに 20 秒間途切れず受信（161 行・GP 系の RMC／GGA／GSA／GSV など）。GPS ロガー（設定を `"grove"` から `"auto"` へ）が Cap を使い、衛星 5 個で測位（総司確認）。星座盤の設定も `"auto"` に戻した。Grove の GPS ユニットを C6L へ戻し、SX1262 で C6L のビーコン（ダブルクリックによる送信 3 回）を 3 通とも受信（CRC 正常・室内近距離で −48dBm）。交換品の Cap は GPS・LoRa とも正常（§9.1）。 |
 | 2026-12-07 | **App10 `sdr-receiver` を CardputerZero に移植（0.1.0・Python）・実機で FM 受信と試聴を確認**。uConsole 版（`bcl_log/`）の RX・SCOPE 画面を `shared/fb_ui` のキーボード操作で作り直した（CoreS3 と RTL-SDR は USB コネクタが干渉して同時に挿せないため、Chain Encoder は後回し）。依存を増やさないよう、pyrtlsdr の代わりに ctypes で librtlsdr を呼び、scipy を使わず numpy だけで復調する。導入は `librtlsdr0`・`rtl-sdr`（Debian 2.0.2）だけで、**RTL-SDR Blog V4（R828D）を標準の librtlsdr で認識**（rtl-sdr-blog 版のビルドは不要）。DVB-T ドライバの blacklist は .deb に含めた（`/etc/modprobe.d/sdr-receiver-dvb.conf`）。⚠️ **CM0 では 960kHz の IQ を numpy でフィルタにかけると 1 ブロック 116ms で実時間（107ms）を超えた**ため、**288kHz で読む**方式に変更（帯域を絞るフィルタは RTL2832 の中で済む）。23ms／ブロック・30 秒間 9.867 ブロック／秒（計算値 9.868）で実時間に追いつくことを確認。代わりに SCOPE の広い表示は ±144kHz。AM は直流の山を避けるため局から 60kHz ずらして同調する。**音声**: ES8389 は PipeWire が使っていて ALSA の `default` は HDMI を指すため、`pacat` で PipeWire へ流す。**音量キー**は Fn+A＝`KEY_MUTE`・Fn+S＝`KEY_VOLUMEDOWN`・Fn+D＝`KEY_VOLUMEUP`（実機で記録）。アプリ起動中はランチャーが処理しないため、アプリが `pactl` でスピーカーの音量を変える（ミュートは Fn+A でだけ解除・総司様の判断）。BCL ログ（UpNote 投稿）は未移植 |
 | 2026-12-07 | **App10 に CoreS3 経由の Chain Encoder 操作を追加（0.2.0）・RTL-SDR と CoreS3 の同時接続を実機で確認**。USB コネクタの干渉は**ケーブル 2 本**（RTL-SDR を USB-A・CoreS3 を左の USB-C）で解消。同時に動かしても RTL-SDR は 30 秒間 9.867 ブロック／秒（計算値 9.868）で実時間に追いつき、CoreS3 のフレームも約 12 行／秒で途切れず、過電流や切断も無かった。割り当ては uConsole 版と同じ（赤を回す＝同調・青を回す＝バンド・青を押す＝RX では受信の開始・停止／SCOPE では幅・赤を押す＝画面の切替。BCL ログ未移植のため赤の押下は画面の切替に割り当て）。回転 1 カウント＝1 ステップ。各ノブの動作と反応に問題なし（総司確認）。CoreS3 が無ければキーボードだけで動く |
+| 2026-12-07 | **KS Update #16「Shipping Progress, Software Updates & What's Next」（2026-12-07）を反映**（番号は前回 #15 からの推定）。①**OTA 更新**（Settings > System > Software・手動実行）でカメラドライバの互換性改善・無線の地域設定などを配布。**OTA が何を更新するか（libcamera・Camera アプリの版）は告知に記載なし**。実施前に全パッケージの版を [`docs/device/packages_2026-12-07_pre-ota.tsv`](docs/device/packages_2026-12-07_pre-ota.tsv) に記録（§9.1「OTA 更新前の版の記録」）。②**標準 LoRa アプリ v1.0.4 に地域設定**を追加。旧版の既定は 868MHz で、日本では使わず **JP を選ぶ**よう公式が明記。ストアの他社製無線アプリも各国の法令順守は利用者の責任。③付属の「868MHz」表記アンテナは 868／915MHz の両方で整合を確認済みとの説明（**920MHz 帯への言及は無い**。国内では技適の認証アンテナであること〈§9.1 Cap A〉が根拠）。④電池は 0.2C 定格・充電表示 LED は IP2315 が直接制御、⑤電源スイッチ OFF で 2 秒以内に同期と読み取り専用化（§1.1）。App01 の記録中に OFF した場合に GPX が残るかは未確認。⑥開発コンテストを予告（詳細未発表）。ブラジル向けは通関で配送が滞っている |
 
 ---
 
@@ -144,7 +145,8 @@
 | ストレージ | microSD (標準版: 32GB 付属) |
 | ディスプレイ | 1.9" LCD ST7789v3（**native 170×320 縦**・本プロジェクトは 320×170 横向き運用） |
 | キーボード | 46キー マトリクス（コントローラ TCA8418RTWR・I2C `0x34`） |
-| バッテリー | 3.7V **1750mAh** Li-Po（NTC 内蔵・BQ27220YZFR 燃料計・推奨充電 5V/2A・アイドル 2.5W） |
+| バッテリー | 3.7V **1750mAh** Li-Po（NTC 内蔵・BQ27220YZFR 燃料計・推奨充電 5V/2A・アイドル 2.5W）。1750mAh は 0.2C 放電での定格で、過放電保護のため実際に使える容量はこれより少ない。残量は BQ27220（電流積算＋電圧補正）が推定し、充放電を重ねるうちに補正される。**充電表示 LED（右側面）は充電 IC IP2315 が CPU を介さず直接制御**するため、ソフトの「満充電」と LED の緑点灯の時刻がずれることがある（KS Update #16） |
+| 電源スイッチ OFF | OFF にすると **2 秒以内にファイルシステムを同期して読み取り専用に切り替えてから電源が切れる**。より確実に終えるには、先に端末で `shutdown` を実行してからスイッチを切る（KS Update #16。公式はシステム側へのシャットダウン機能の統合を検討中） |
 | Wi-Fi | 2.4GHz 802.11 b/g/n |
 | Bluetooth | 4.2 / BLE |
 | 有線LAN | 10/100M Ethernet |
@@ -4471,7 +4473,7 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
 | カメラ | `dtoverlay=imx219`・`/dev/video0` あり。**`python3-picamera2` 0.3.37・`rpicam-apps` 1.13.0・libcamera 0.7.2 が導入済み** | App14 で追加が要るのは QR デコード（pyzbar 等）のみ |
 | カメラ関連アプリ | `camera` 1.0.2-m5stack1・`factorytest` 1.0.0-m5stack1（＋ libcamera 0.7.2+rpt20260817） | **この組み合わせ（工場出荷状態）を維持する**。KS Update #15 の手動手順は現在は成立しない（下記「カメラ不具合の原因と対処」） |
 | Wi-Fi 規制域 | `iw reg get` は **JP**（cmdline には `regdom=AE` の記載があるが実効値は JP） | 国内設定で動作 |
-| 標準アプリ | applaunch 0.6.105、Cap 用に `cap-lora-1262` 1.0.1・`cap-lora-1262-gps` 1.0.0・`cap-cc1101-nfc` 1.0.1・`cap-cc1101-subg-chat` 1.0.1 ほか | **LoRa アプリと SubG Chat は送信機能を持つ**。周波数・出力の設定値がバイナリから読み取れず認証条件内か未確認のため、**確認できるまで送信操作はしない** |
+| 標準アプリ | applaunch 0.6.105、Cap 用に `cap-lora-1262` 1.0.1・`cap-lora-1262-gps` 1.0.0・`cap-cc1101-nfc` 1.0.1・`cap-cc1101-subg-chat` 1.0.1 ほか | **LoRa アプリと SubG Chat は送信機能を持つ**。周波数・出力の設定値がバイナリから読み取れず認証条件内か未確認のため、**確認できるまで送信操作はしない**。2026-12-07 時点の導入版は `cap-lora-1262` 1.0.1-m5stack1（KS Update #16 の地域設定は LoRa App v1.0.4 から。旧版の既定は 868MHz） |
 | 開発ツール | gcc・`i2c-tools` あり／cargo・gpsd は無し | Rust は PC でクロスビルドして転送する前提を維持 |
 
 #### Cap A: Cap LoRa-1262
@@ -4590,6 +4592,23 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
 - **再発防止（任意・未実施）**: `sudo apt-mark hold camera factorytest libcamera0.7 libcamera-ipa libcamera-tools libcamera-v4l2 python3-libcamera python3-picamera2 rpicam-apps-core rpicam-apps-lite librpicam-app1` で関連パッケージを固定すると、他のパッケージ導入時に巻き込まれて更新されるのを防げる（カーネル関連は出荷時点で hold 済み）
 - 参考: libcamera 0.8 系へ進める場合の試算では、12 個更新・1 個追加・4 個削除（工場版 `factorytest`・`pipewire-libcamera`・`libspa-0.2-libcamera`・`libcamera0.7`）。`python3-picamera2` 0.3.37 が 0.8 系で動くかは未確認
 
+##### OTA 更新前の版の記録（2026-12-07）
+
+KS Update #16 の OTA（Settings > System > Software）は、カメラドライバの互換性の改善と無線の地域設定を含むと告知されているが、どのパッケージをどの版にするかは書かれていない。上記の組み合わせが崩れたときに戻せるよう、実施前の版を記録した。
+
+- **全パッケージの一覧**（`dpkg-query -W`・1,695 個）: [`docs/device/packages_2026-12-07_pre-ota.tsv`](docs/device/packages_2026-12-07_pre-ota.tsv)
+- OS: Debian 13.7（trixie）・kernel 6.18.39+rpt-rpi-v8・イメージ「Raspberry Pi reference 2026-09-29」
+- hold 済み: カーネル関連（`linux-image-*`・`linux-headers-*`・`linux-base-*`・`linux-kbuild-6.18.39+rpt`）のみ。カメラ関連は未固定
+
+| 区分 | パッケージと版 |
+|---|---|
+| カメラ | `camera` 1.0.2-m5stack1・`factorytest` 1.0.0-m5stack1・`libcamera0.7`／`libcamera-ipa`／`libcamera-tools`／`libcamera-v4l2`／`python3-libcamera` 0.7.2+rpt20260817-1・`python3-picamera2` 0.3.37-1・`rpicam-apps*`／`librpicam-app1` 1.13.0-1・`pipewire-libcamera`／`libspa-0.2-libcamera` 1.4.2-1+rpt3 |
+| ランチャー・標準アプリ | `applaunch` 0.6.105・`m5cardputerzero-cap-lora-1262` 1.0.1-m5stack1・`-cap-lora-1262-gps` 1.0.0・`-cap-cc1101-nfc` 1.0.1・`-cap-cc1101-subg-chat` 1.0.1・`-compass` 0.2.4・`-files` 1.0.2・`-ir-chat` 0.1.3・`-ir-remote` 0.1.4・`-keyboard-guide` 1.0.1・`-music` 0.1.7・`-piano` 0.1.1・`-recorder` 0.1.8 |
+| カーネル・ファーム | `linux-image-rpi-v8` 1:6.18.39-1+rpt1・`raspi-firmware` 1:1.20260915-1 |
+| 自作 | `lora-mesh-node` 0.1.0-osprey74-1 ほか（一覧ファイル参照） |
+
+- OTA 後は同じコマンド（`ssh pi@cardputerzero.local 'dpkg-query -W'`）で取り直して差分を見る。Camera アプリの起動と、自作アプリ（特に App10 の `librtlsdr0`・`rtl-sdr`、`gpu_mem=64` の設定）が残っているかを確かめる
+- [ ] OTA を実施し、更新されたパッケージと Camera アプリの動作を記録する
 
 - [ ] **[App 14]** IMX219 が CardputerZero 標準版で `libcamera-hello` / `picamera2` から認識されるか実機確認
 - [ ] **[App 14]** `pyzbar` の aarch64 (RPi OS Bookworm) でのビルド・動作確認
