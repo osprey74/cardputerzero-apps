@@ -5,6 +5,8 @@ uConsole で作った受信部（bcl_log/bcl_log/sdr.py・ui.py の RX と SCOPE
 受信のみで、送信はしない。BCL ログ（UpNote への投稿）はまだ載せていない。
 
 画面: 1=RX（周波数・S メータ）/ 2=SCOPE（スペクトラム＋ウォーターフォール）。Tab で切替
+Chain Encoder（CoreS3 経由・あれば自動で使う）: 赤を回す=同調 / 青を回す=バンド /
+      青を押す=RX では受信の開始・停止、SCOPE では幅 / 赤を押す=画面の切替
 キー: ←→（Z/C）同調 / ↑↓（F/X）同調×10 / B バンド（FM・MW・SW）/ Enter 受信の開始・停止 /
       W スコープの幅（±144k・±12k）/ S 画面保存 / Q 終了
 
@@ -33,6 +35,11 @@ sys.path.insert(0, _HERE)
 from fb_ui import KEY, THEME, common_args, font, footer, header, new_canvas, run, text_w  # noqa: E402
 import radio  # noqa: E402
 import rtl  # noqa: E402
+
+try:
+    from input_encoder import CoreS3EncoderInput  # noqa: E402
+except ImportError:                                # PC で shared が無いときなど
+    CoreS3EncoderInput = None
 
 VIEWS = ["RX", "SCOPE"]
 SPEC_Y0, SPEC_H = 32, 40          # スペクトラムの描画域
@@ -76,8 +83,9 @@ def _colormap() -> np.ndarray:
 
 
 class SdrApp:
-    def __init__(self, rx: radio.Receiver):
+    def __init__(self, rx: radio.Receiver, enc=None):
         self.rx = rx
+        self.enc = enc                             # CoreS3EncoderInput（無ければ None）
         self.view = "RX"
         self.wf = np.zeros((WF_H, radio.SPEC_COLS, 3), dtype=np.uint8)
         self.cmap = _colormap()
@@ -109,8 +117,22 @@ class SdrApp:
             return False
         return True
 
+    def on_encoder(self, inp: dict) -> bool:
+        """Chain Encoder の入力（uConsole 版と同じ割り当て・回転 1 カウント=1 ステップ）。"""
+        r = self.rx
+        if inp["red_rot"]:
+            r.tune(inp["red_rot"])
+        if inp["blue_rot"]:
+            r.set_band(inp["blue_rot"])
+        for _ in range(inp["blue_press"]):
+            r.toggle() if self.view == "RX" else r.toggle_span()
+        for _ in range(inp["red_press"]):
+            self.view = VIEWS[1 - VIEWS.index(self.view)]
+        return any(inp.values())
+
     def tick(self) -> bool:
         r = self.rx
+        enc_dirty = self.on_encoder(self.enc.drain_input()) if self.enc else False
         if r.spec_seq != self.seq:                 # 新しいスペクトラムが来たら WF に 1 行足す
             self.seq = r.spec_seq
             norm = np.clip((r.spectrum - radio.SPEC_DB_LO) / (radio.SPEC_DB_HI - radio.SPEC_DB_LO), 0, 1)
@@ -122,9 +144,11 @@ class SdrApp:
             return True
         if r.running and now - self.last_draw >= (0.1 if self.view == "SCOPE" else 0.25):
             return True
-        return False
+        return enc_dirty
 
     def close(self) -> None:
+        if self.enc:
+            self.enc.close()
         self.rx.close()
 
     # ---- 描画 ----
@@ -189,13 +213,15 @@ def main() -> None:
     ap.add_argument("--no-audio", action="store_true", help="音を出さない")
     ap.add_argument("--band", choices=[b[0] for b in radio.BANDS], default="FM", help="起動時のバンド")
     ap.add_argument("--view", choices=VIEWS, default="RX", help="起動時の画面")
+    ap.add_argument("--no-encoder", action="store_true", help="CoreS3 の Chain Encoder を使わない")
     common_args(ap, "sdr")
     args = ap.parse_args()
 
     factory = radio.DemoSource if args.demo else rtl.RtlSdr
     rx = radio.Receiver(factory, audio=not (args.demo or args.no_audio))
     rx.set_band([b[0] for b in radio.BANDS].index(args.band))
-    app = SdrApp(rx)
+    use_enc = CoreS3EncoderInput is not None and not (args.no_encoder or args.headless)
+    app = SdrApp(rx, CoreS3EncoderInput().start() if use_enc else None)
     app.view = args.view
     if not args.demo and not rtl.lib_available():
         rx.error = "librtlsdr がありません（README 参照）"

@@ -28,6 +28,20 @@ BCL ログ（UpNote への投稿）はまだ載せていません。`bcl_log/` �
 | S | 画面を PNG で保存（`~/sdr_shots/`） |
 | Q | 終了 |
 
+### Chain Encoder（CoreS3 経由）
+
+CoreS3 を USB でつなぐと、起動時に自動で使います（無ければキーボードだけで動きます）。割り当ては uConsole 版と同じです。
+RTL-SDR は USB-A、CoreS3 は左の USB-C につなぎます。コネクタが隣り合っているため、どちらかは延長ケーブルで逃がします（2026-12-07 確認・同時に動かしても受信は実時間に追いつく）。
+
+| 操作 | RX 画面 | SCOPE 画面 |
+|---|---|---|
+| 赤を回す | 同調 | 同調 |
+| 青を回す | バンドの切り替え | バンドの切り替え |
+| 青を押す | 受信の開始・停止 | 幅の切り替え |
+| 赤を押す | SCOPE へ | RX へ |
+
+`--no-encoder` で使わないようにできます。
+
 ## 仕組み
 
 - librtlsdr を ctypes で直接呼びます（pyrtlsdr を使わない）。Debian の `librtlsdr0` でも、ソースから入れた rtl-sdr-blog 版でも動きます。
@@ -49,7 +63,7 @@ BCL ログ（UpNote への投稿）はまだ載せていません。`bcl_log/` �
 python3 src/sdr_receiver.py --demo --headless --script "2 shot /tmp/rx.png; 2.1 tab; 4 shot /tmp/scope.png; 5 quit"
 # 実機で LCD に触れずに受信を確かめる
 python3 src/sdr_receiver.py --headless --no-audio --script "3 shot /tmp/rx.png; 3.1 tab; 5 shot /tmp/scope.png; 6 quit"
-# テスト（復調した音の周波数・隣の局の除去・フィルタの継ぎ目）
+# テスト（復調した音の周波数・隣の局の除去・フィルタの継ぎ目・Chain Encoder の割り当て）
 python3 -m unittest discover -s tests
 ```
 
