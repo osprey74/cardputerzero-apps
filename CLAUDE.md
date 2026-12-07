@@ -27,7 +27,7 @@ M5Stack CardputerZero 向けに開発するアプリ群のモノレポ。方針�
 | ID | アプリ | 優先度 | 主機能 | 現状（2026-11-19） |
 |---|---|---|---|---|
 | 01 | `gps-logger` | ★★★★★ | AT6668 GNSS による GPX ロガー（天球図・軌跡・統計） | 0.1.0 実装済み・Python・実機で測位確認 |
-| 02 | `lora-mesh-node` | ★★★★☆ | SX1262 + Meshtastic 互換ノード | 受信確認ツールのみ（Cap LoRa-1262 の交換品は 2026-11-19 発送済み・到着待ち） |
+| 02 | `lora-mesh-node` | ★★★★☆ | SX1262 + Meshtastic 互換ノード | 受信確認ツールのみ（Cap LoRa-1262 の交換品は 2026-12-07 到着・GPS と LoRa の受信を実機で確認） |
 | 03 | `nfc-toolkit` | ★★★★☆ | ST25R3916 による NFC 学習ツール（Cap CC1101） | 未着手 |
 | 04 | `subghz-sniffer` | ★★★☆☆ | CC1101 Sub-GHz 受信解析（Cap CC1101） | 未着手 |
 | 05 | `bsaf-client` | ★★★★☆ | BSAF v1 防災アラート受信（Bluesky 公開 API・BSAF タグのフィルタ） | 0.1.0 実装済み・Python・実機で動作確認（起動・フィルタ・設定の保存 2026-11-30） |
