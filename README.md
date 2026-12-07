@@ -6,7 +6,7 @@
 
 This repository hosts 15 planned applications for the CardputerZero — from a GPS logger with sky-plot visualization to a Meshtastic LoRa node, an NFC/Sub-GHz security toolkit, an off-grid BSAF disaster-alert receiver, an SDR wideband receiver, a LAN diagnostics tool and an offline star map.
 
-> **Status (2026-11-19): 4 apps running on the device.** The GPS logger (App 01), Wi-Fi analyzer (App 07), LAN scanner (App 11) and star map (App 16) are implemented, packaged as `.deb`, and launched from the standard launcher on a real CardputerZero. The remaining apps are at the design or prototype stage; open items are tracked in [HANDOFF §9](./HANDOFF_cardputerzero.md#9-既知の未確認事項todo). The apps are distributed locally and are not published to the official AppStore.
+> **Status (2026-12-07): 7 apps running on the device.** The GPS logger (App 01), LoRa range test (App 02), BSAF disaster-alert client (App 05), Wi-Fi analyzer (App 07), LAN scanner (App 11), non-contact thermometer (App 15) and star map (App 16) are implemented, packaged as `.deb`, and launched from the standard launcher on a real CardputerZero. The remaining apps are at the design or prototype stage; open items are tracked in [HANDOFF §9](./HANDOFF_cardputerzero.md#9-既知の未確認事項todo). The apps are distributed locally and are not published to the official AppStore.
 
 ---
 
@@ -35,7 +35,7 @@ Full hardware spec is in [HANDOFF §1](./HANDOFF_cardputerzero.md#1-ハードウ
 | Radio | SX1262 (LoRa, 868–923 MHz; transmission in Japan limited to 922.0–923.4 MHz) | CC1101 (Sub-GHz, 315/433/868/920 MHz; receive-only operation in Japan) |
 | GNSS | AT6668 (GPS / QZSS / GLO / GAL / BDS) | — |
 | NFC | — | ST25R3916 (ISO 14443A/B, FeliCa, ISO 15693) |
-| Primary apps | App 01 / 02 / 05 | App 03 / 04 |
+| Primary apps | App 01 / 02 / 16 | App 03 / 04 |
 
 Cap A and Cap B share the same top-slot connector and cannot be mounted simultaneously. Caps are not hot-pluggable; power off before swapping. The GPS logger and the star map can also use an M5Stack Unit GPS v1.1 on the Grove port instead of the Cap's GNSS.
 
@@ -54,10 +54,10 @@ Cap A and Cap B share the same top-slot connector and cannot be mounted simultan
 | ID | App | Priority | Hardware | Primary Function | Status |
 |---|---|---|---|---|---|
 | 01 | [`gps-logger`](./apps/gps-logger/) | ★★★★★ | Cap A or Grove GPS | GPX 1.1 track logger with speed/distance stats, sky plot of visible GNSS satellites and track view | **v0.1.0** |
-| 02 | `lora-mesh-node` | ★★★★☆ | Cap A + C6L gateway | Meshtastic-compatible off-grid messaging node | Receive test tools only |
+| 02 | [`lora-mesh-node`](./apps/lora-mesh-node/) | ★★★★☆ | Cap A + C6L | LoRa range test: receives beacons from a fixed C6L and logs distance, RSSI, SNR and delivery rate (receive-only). Meshtastic-compatible node planned | **v0.1.0** |
 | 03 | `nfc-toolkit` | ★★★★☆ | Cap B | NFC card learning tool (ISO 14443A/B, FeliCa, ISO 15693) | Planned |
 | 04 | `subghz-sniffer` | ★★★☆☆ | Cap B | Sub-GHz signal analyzer (receive-only in Japan) | Planned |
-| 05 | `bsaf-client` | ★★★★☆ | Cap A + Wi-Fi | Two-channel ([BSAF v1](https://github.com/osprey74/bsaf-protocol)) disaster alert receiver (MQTT primary, LoRa fallback) | Planned |
+| 05 | [`bsaf-client`](./apps/bsaf-client/) | ★★★★☆ | Wi-Fi | [BSAF v1](https://github.com/osprey74/bsaf-protocol) disaster alert receiver (Bluesky public API, filtered by BSAF type/severity/region tags) | **v0.1.0** |
 | 06 | `edge-ai` | ★★★☆☆ | Built-in | Offline LLM assistant (quantized 1B-parameter models) | Planned |
 | 07 | [`wifi-analyzer`](./apps/wifi-analyzer/) | ★★★☆☆ | Built-in | Nearby access-point list, 2.4 GHz channel map and signal graph (receive-only) | **v0.1.1** |
 | 08 | `nfc-checkpoint` | ★★★☆☆ | Cap A + Cap B | NFC tag + GPS waypoint checkpoint logger | Planned |
@@ -67,7 +67,7 @@ Cap A and Cap B share the same top-slot connector and cannot be mounted simultan
 | 13 | `tester` | ★★★★☆ | INA226 (Grove I2C) | DC voltage/current tester | Planned |
 | 14 | `qr-toolkit` | ★★★★☆ | Built-in camera (standard edition) | QR code reader and structure analyzer | Planned |
 | 15 | [`ncir_thermometer`](./apps/ncir_thermometer/) | ★★★☆☆ | MLX90614 (on CoreS3 Port A, via USB) | Non-contact thermometer | **v0.2.0** |
-| 16 | [`stellar-map`](./apps/stellar-map/) | ★★★☆☆ | Built-in (GNSS optional) | Offline star map with planets and the Moon | **v0.1.8** |
+| 16 | [`stellar-map`](./apps/stellar-map/) | ★★★☆☆ | Built-in (GNSS and CoreS3 optional) | Offline star map with planets and the Moon (HDMI output, Chain Encoder control via CoreS3) | **v0.1.10** |
 
 App 12 was merged into App 10. Each app's full feature checklist is in [HANDOFF §3](./HANDOFF_cardputerzero.md#3-アプリ開発仕様).
 
@@ -75,7 +75,7 @@ App 12 was merged into App 10. Each app's full feature checklist is in [HANDOFF 
 
 ## Tech Stack
 
-- **Language**: The project policy prefers Rust, but the apps implemented so far are written in **Python**, because no aarch64 Linux Rust toolchain is set up yet. They depend only on what the factory image already provides (Python 3.13, Pillow, numpy), so nothing extra is installed with `apt`
+- **Language**: The project policy prefers Rust, but the apps implemented so far are written in **Python**, because no aarch64 Linux Rust toolchain is set up yet. They depend only on what the factory image already provides (Python 3.13, Pillow, numpy; spidev, gpiod and i2c-tools for LoRa), so nothing extra is installed with `apt`
 - **UI**: Each app draws directly to the framebuffer (`/dev/fb0`, 320×170 RGB565) and reads the keyboard from evdev — the same way the standard launcher and its apps work. SDL2 windows do not appear on the LCD. The shared UI code is in [`shared/fb_ui`](./shared/fb_ui/) (Japanese text via Noto Sans CJK)
 - **Runtime**: `legacy-deb-only` — each app is a standalone program registered with the launcher through `/usr/share/APPLaunch/applications/<name>.desktop`
 - **Packaging**: [`scripts/pack_deb.sh`](./scripts/pack_deb.sh) builds a `.deb` from each app's `packaging/` directory. It needs `dpkg-deb`, so it is run on the device itself
@@ -93,10 +93,10 @@ cardputerzero-apps/
 ├── HANDOFF_cardputerzero.md     # Primary design specification
 ├── apps/                        # one directory per app: src/, packaging/, app-builder.json, README.md
 │   ├── gps-logger/              # App 01  v0.1.0
-│   ├── lora-mesh-node/          # App 02  receive test tools
+│   ├── lora-mesh-node/          # App 02  v0.1.0 (range test)
 │   ├── nfc-toolkit/             # App 03
 │   ├── subghz-sniffer/          # App 04
-│   ├── bsaf-client/             # App 05
+│   ├── bsaf-client/             # App 05  v0.1.0
 │   ├── edge-ai/                 # App 06
 │   ├── wifi-analyzer/           # App 07  v0.1.1
 │   ├── nfc-checkpoint/          # App 08
@@ -105,7 +105,7 @@ cardputerzero-apps/
 │   ├── lan-scanner/             # App 11  v0.1.1
 │   ├── tester/                  # App 13
 │   ├── ncir_thermometer/        # App 15  v0.2.0
-│   └── stellar-map/             # App 16  v0.1.8
+│   └── stellar-map/             # App 16  v0.1.10
 ├── shared/
 │   ├── fb_ui/                   # framebuffer UI + evdev keyboard (Python)
 │   ├── gnss_at6668/             # GNSS driver: 5V power control for Cap/Grove, NMEA RMC/GGA/GSA/GSV
@@ -116,7 +116,7 @@ cardputerzero-apps/
 │   ├── lora_sx1262/             # SX1262 LoRa driver (planned)
 │   ├── nfc_st25r3916/           # ST25R3916 NFC driver (planned)
 │   ├── rf_cc1101/               # CC1101 Sub-GHz driver (planned)
-│   ├── input_encoder/           # Chain Encoder input (planned)
+│   ├── input_encoder/           # Chain Encoder input via CoreS3 (App 16)
 │   └── ui_theme/                # shared theme (planned)
 ├── templates/                   # starter templates (rust-fb-app / rust-sdl2-app / python-sidecar-app)
 ├── firmware/                    # CoreS3 firmware (front end, level, timer)
@@ -177,7 +177,8 @@ Details and citations are in [HANDOFF §7](./HANDOFF_cardputerzero.md#7-日本�
 - **[Rindo](https://github.com/osprey74/Rindo-iOS)** — GPX exports from `gps-logger` (App 01) are designed to be imported into the Rindo cycling navigation app
 - **[Michi-Navi](https://github.com/osprey74/michi-navi)** — `nfc-checkpoint` (App 08) is designed to integrate with the Hokkaido roadside-station stamp rally
 - **[bsaf-protocol](https://github.com/osprey74/bsaf-protocol)** — `bsaf-client` (App 05) conforms to the BSAF v1 specification
-- **bsaf-jma-bot** — App 05 subscribes to a BSAF MQTT feed when Wi-Fi is available, falling back to LoRa via the C6L gateway otherwise
+- **bsaf-jma-bot / bsaf-kikikuru-bot** — `bsaf-client` (App 05) reads both bots' Bluesky posts through the public API (MQTT and LoRa reception are on hold)
+- **[Nostos](https://github.com/osprey74/Nostos)** — the `lora-mesh-node` (App 02) range test receives the Nostos C6L beacon (fixed-point mode)
 
 ---
 

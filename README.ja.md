@@ -6,7 +6,7 @@
 
 本リポジトリは CardputerZero 向けに開発予定の 15 アプリ（GPS ロガー＋天球図表示、LoRa Meshtastic ノード、NFC / Sub-GHz セキュリティツール、BSAF 防災受信、SDR 広帯域受信、LAN 調査ツール、オフライン星座盤 等）を管理するモノレポです。
 
-> **現在のステータス（2026-11-19）: 4 アプリが実機で動作中。** GPS ロガー（App 01）、Wi-Fi アナライザー（App 07）、LAN スキャナー（App 11）、星座盤（App 16）を実装し、`.deb` にまとめて、実機の標準ランチャーから起動できることを確認しました。ほかのアプリは設計または試作の段階です。未確認事項は [HANDOFF §9](./HANDOFF_cardputerzero.md#9-既知の未確認事項todo) で管理しています。アプリは手元の端末で使うためのもので、公式 AppStore には公開していません。
+> **現在のステータス（2026-12-07）: 7 アプリが実機で動作中。** GPS ロガー（App 01）、LoRa レンジテスト（App 02）、BSAF 防災受信（App 05）、Wi-Fi アナライザー（App 07）、LAN スキャナー（App 11）、非接触温度計（App 15）、星座盤（App 16）を実装し、`.deb` にまとめて、実機の標準ランチャーから起動できることを確認しました。ほかのアプリは設計または試作の段階です。未確認事項は [HANDOFF §9](./HANDOFF_cardputerzero.md#9-既知の未確認事項todo) で管理しています。アプリは手元の端末で使うためのもので、公式 AppStore には公開していません。
 
 ---
 
@@ -35,7 +35,7 @@
 | 無線 | SX1262（LoRa、868–923 MHz／国内送信は 922.0–923.4 MHz のみ） | CC1101（Sub-GHz、315/433/868/920 MHz／国内は受信のみ運用） |
 | GNSS | AT6668（GPS / QZSS / GLO / GAL / BDS） | — |
 | NFC | — | ST25R3916（ISO 14443A/B、FeliCa、ISO 15693） |
-| 主な使用アプリ | App 01 / 02 / 05 | App 03 / 04 |
+| 主な使用アプリ | App 01 / 02 / 16 | App 03 / 04 |
 
 Cap A と Cap B は同じ上部スロットを使うため同時装着不可。Cap はホットプラグに対応していないため、差し替えは電源を切ってから行います。GPS ロガーと星座盤は、Cap の GNSS の代わりに Grove ポートの M5Stack Unit GPS v1.1 も使えます。
 
@@ -54,10 +54,10 @@ Cap A と Cap B は同じ上部スロットを使うため同時装着不可。C
 | ID | アプリ | 優先度 | ハードウェア | 主機能 | 状況 |
 |---|---|---|---|---|---|
 | 01 | [`gps-logger`](./apps/gps-logger/) | ★★★★★ | Cap A または Grove の GPS | GPX 1.1 トラックロガー（速度・距離の統計、GNSS 衛星の天球図、軌跡表示） | **v0.1.0** |
-| 02 | `lora-mesh-node` | ★★★★☆ | Cap A + C6L | Meshtastic 互換オフグリッド通信ノード | 受信確認ツールのみ |
+| 02 | [`lora-mesh-node`](./apps/lora-mesh-node/) | ★★★★☆ | Cap A + C6L | LoRa レンジテスト（固定点の C6L のビーコンを受け、距離・RSSI・SNR・到達率を記録。受信のみ）。Meshtastic 互換ノードは予定 | **v0.1.0** |
 | 03 | `nfc-toolkit` | ★★★★☆ | Cap B | NFC カード学習ツール（ISO 14443A/B、FeliCa、ISO 15693） | 予定 |
 | 04 | `subghz-sniffer` | ★★★☆☆ | Cap B | Sub-GHz 信号アナライザ（日本国内では受信のみ） | 予定 |
-| 05 | `bsaf-client` | ★★★★☆ | Cap A + Wi-Fi | [BSAF v1](https://github.com/osprey74/bsaf-protocol) 防災アラート二系統受信（MQTT 主・LoRa 副） | 予定 |
+| 05 | [`bsaf-client`](./apps/bsaf-client/) | ★★★★☆ | Wi-Fi | [BSAF v1](https://github.com/osprey74/bsaf-protocol) 防災アラート受信（Bluesky の公開 API・BSAF タグで種別・程度・地域を絞り込み） | **v0.1.0** |
 | 06 | `edge-ai` | ★★★☆☆ | 本体内蔵 | オフライン LLM アシスタント（量子化 1B パラメータ以下） | 予定 |
 | 07 | [`wifi-analyzer`](./apps/wifi-analyzer/) | ★★★☆☆ | 本体内蔵 | 周辺 AP の一覧・2.4GHz チャンネルマップ・信号グラフ（受信のみ） | **v0.1.1** |
 | 08 | `nfc-checkpoint` | ★★★☆☆ | Cap A + Cap B | NFC タグ × GPS チェックポイントロガー | 予定 |
@@ -67,7 +67,7 @@ Cap A と Cap B は同じ上部スロットを使うため同時装着不可。C
 | 13 | `tester` | ★★★★☆ | INA226（Grove I2C） | DC 電圧・電流テスター | 予定 |
 | 14 | `qr-toolkit` | ★★★★☆ | 本体カメラ（標準版） | QR コードの読み取りと構造の解析 | 予定 |
 | 15 | [`ncir_thermometer`](./apps/ncir_thermometer/) | ★★★☆☆ | MLX90614（CoreS3 の Port A に挿し USB で受信） | 非接触温度計 | **v0.2.0** |
-| 16 | [`stellar-map`](./apps/stellar-map/) | ★★★☆☆ | 本体内蔵（GNSS は任意） | 惑星・月も表示するオフライン星座盤 | **v0.1.8** |
+| 16 | [`stellar-map`](./apps/stellar-map/) | ★★★☆☆ | 本体内蔵（GNSS・CoreS3 は任意） | 惑星・月も表示するオフライン星座盤（HDMI 出力・CoreS3 経由の Chain Encoder 操作） | **v0.1.10** |
 
 App 12 は App 10 に統合しました。各アプリの機能チェックリストは [HANDOFF §3](./HANDOFF_cardputerzero.md#3-アプリ開発仕様) を参照してください。
 
@@ -75,7 +75,7 @@ App 12 は App 10 に統合しました。各アプリの機能チェックリ�
 
 ## 技術スタック
 
-- **言語**: 方針としては Rust を優先していますが、aarch64 Linux 向けの Rust ビルド環境がまだ整っていないため、実装済みのアプリは **Python** で書いています。依存は工場出荷イメージにあるもの（Python 3.13・Pillow・numpy）だけで、`apt` での追加導入はしません
+- **言語**: 方針としては Rust を優先していますが、aarch64 Linux 向けの Rust ビルド環境がまだ整っていないため、実装済みのアプリは **Python** で書いています。依存は工場出荷イメージにあるもの（Python 3.13・Pillow・numpy、LoRa では spidev・gpiod・i2c-tools）だけで、`apt` での追加導入はしません
 - **UI**: 標準ランチャーや標準アプリと同じく、フレームバッファ（`/dev/fb0`・320×170・RGB565）へ直接描き、キーボードは evdev から直接読みます。SDL2 のウィンドウは LCD に表示されません。共通の UI 部品は [`shared/fb_ui`](./shared/fb_ui/) にあります（日本語は Noto Sans CJK で表示）
 - **ランタイム**: `legacy-deb-only`。各アプリは単体で起動するプログラムで、`/usr/share/APPLaunch/applications/<name>.desktop` でランチャーに登録します
 - **パッケージ**: [`scripts/pack_deb.sh`](./scripts/pack_deb.sh) が各アプリの `packaging/` から `.deb` を作ります。`dpkg-deb` が必要なため、実機の上で実行します
@@ -93,10 +93,10 @@ cardputerzero-apps/
 ├── HANDOFF_cardputerzero.md     # 一次設計書
 ├── apps/                        # アプリごとに src/・packaging/・app-builder.json・README.md
 │   ├── gps-logger/              # App 01  v0.1.0
-│   ├── lora-mesh-node/          # App 02  受信確認ツール
+│   ├── lora-mesh-node/          # App 02  v0.1.0（レンジテスト）
 │   ├── nfc-toolkit/             # App 03
 │   ├── subghz-sniffer/          # App 04
-│   ├── bsaf-client/             # App 05
+│   ├── bsaf-client/             # App 05  v0.1.0
 │   ├── edge-ai/                 # App 06
 │   ├── wifi-analyzer/           # App 07  v0.1.1
 │   ├── nfc-checkpoint/          # App 08
@@ -105,7 +105,7 @@ cardputerzero-apps/
 │   ├── lan-scanner/             # App 11  v0.1.1
 │   ├── tester/                  # App 13
 │   ├── ncir_thermometer/        # App 15  v0.2.0
-│   └── stellar-map/             # App 16  v0.1.8
+│   └── stellar-map/             # App 16  v0.1.10
 ├── shared/
 │   ├── fb_ui/                   # フレームバッファ UI と evdev のキー入力（Python）
 │   ├── gnss_at6668/             # GNSS ドライバ（Cap／Grove の 5V 制御・NMEA の RMC/GGA/GSA/GSV）
@@ -116,7 +116,7 @@ cardputerzero-apps/
 │   ├── lora_sx1262/             # SX1262 LoRa ドライバ（予定）
 │   ├── nfc_st25r3916/           # ST25R3916 NFC ドライバ（予定）
 │   ├── rf_cc1101/               # CC1101 Sub-GHz ドライバ（予定）
-│   ├── input_encoder/           # Chain Encoder 入力（予定）
+│   ├── input_encoder/           # Chain Encoder 入力（CoreS3 経由・App 16）
 │   └── ui_theme/                # 共通テーマ（予定）
 ├── templates/                   # 新規アプリの雛形（rust-fb-app / rust-sdl2-app / python-sidecar-app）
 ├── firmware/                    # CoreS3 用ファームウェア（フロントエンド・水準器・タイマー）
@@ -177,7 +177,8 @@ sudo apt install ./apps/gps-logger/dist-cz/*.deb
 - **[Rindo（りんどう）](https://github.com/osprey74/Rindo-iOS)** — `gps-logger`（App 01）の GPX エクスポートを Rindo（札幌・道央圏サイクリングナビ）にインポート可能とする設計
 - **[Michi-Navi](https://github.com/osprey74/michi-navi)** — `nfc-checkpoint`（App 08）は北海道の道の駅スタンプラリーとの連携を想定
 - **[bsaf-protocol](https://github.com/osprey74/bsaf-protocol)** — `bsaf-client`（App 05）が準拠する BSAF v1 仕様
-- **bsaf-jma-bot** — Wi-Fi 接続時は BSAF の MQTT フィードを購読し、未接続時は C6L 経由の LoRa でフォールバック受信
+- **bsaf-jma-bot / bsaf-kikikuru-bot** — `bsaf-client`（App 05）は、両 Bot の Bluesky への投稿を公開 API で受け取る（MQTT・LoRa での受信は保留）
+- **[Nostos](https://github.com/osprey74/Nostos)** — `lora-mesh-node`（App 02）のレンジテストは、Nostos の C6L ビーコン（固定点モード）を受信する
 
 ---
 

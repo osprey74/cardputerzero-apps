@@ -185,7 +185,7 @@ cardputerzero-apps/
 
 ## Documentation
 
-- **docs_to_update**: `README.md` / `README.ja.md`（作成済み。ただし 2026-11-17 時点の内容で、アプリの実装状況は未反映）。アプリ単位の説明は各 `apps/<app>/README.md`
+- **docs_to_update**: `README.md` / `README.ja.md`（2026-12-07 時点の実装状況を反映済み）。アプリ単位の説明は各 `apps/<app>/README.md`
 - **doc_pairs**: `README.md` ⇔ `README.ja.md`
 - **primary_spec**: [HANDOFF_cardputerzero.md](HANDOFF_cardputerzero.md)（一次情報・設計書、仕様変更時はこちらを正とする）
 
