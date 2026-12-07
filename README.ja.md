@@ -62,7 +62,7 @@ Cap A と Cap B は同じ上部スロットを使うため同時装着不可。C
 | 07 | [`wifi-analyzer`](./apps/wifi-analyzer/) | ★★★☆☆ | 本体内蔵 | 周辺 AP の一覧・2.4GHz チャンネルマップ・信号グラフ（受信のみ） | **v0.1.1** |
 | 08 | `nfc-checkpoint` | ★★★☆☆ | Cap A + Cap B | NFC タグ × GPS チェックポイントロガー | 予定 |
 | 09 | `nfc-lora-auth` | ★★☆☆☆ | Cap A + Cap B | オフグリッドバッジ認証 PoC（NFC 読取 → LoRa 中継） | 予定 |
-| 10 | `sdr-receiver` | ★★★★☆ | RTL-SDR V4 | 広帯域 SDR 受信 + 自作統合モニター（FM / ADS-B / AIS / NOAA APT / rtl_433） | 試作中（uConsole） |
+| 10 | `sdr-receiver` | ★★★★☆ | RTL-SDR V4 | 広帯域 SDR 受信 + 自作統合モニター（FM / ADS-B / AIS / NOAA APT / rtl_433） | 0.1.0 FM・中波・短波の受信とスペクトラム／ウォーターフォール・実機で確認済み（BCL ログは uConsole 版のみ） |
 | 11 | [`lan-scanner`](./apps/lan-scanner/) | ★★★★☆ | 本体内蔵 | 接続中のサブネットの機器発見（ICMP＋ARP）・mDNS／DNS の名前・メーカー名・TCP ポート確認 | **v0.1.1** |
 | 13 | `tester` | ★★★★☆ | INA226（Grove I2C） | DC 電圧・電流テスター | 予定 |
 | 14 | `qr-toolkit` | ★★★★☆ | 本体カメラ（標準版） | QR コードの読み取りと構造の解析 | 予定 |
@@ -101,7 +101,7 @@ cardputerzero-apps/
 │   ├── wifi-analyzer/           # App 07  v0.1.1
 │   ├── nfc-checkpoint/          # App 08
 │   ├── nfc-lora-auth/           # App 09
-│   ├── sdr-receiver/            # App 10  試作中
+│   ├── sdr-receiver/            # App 10  0.1.0（Python）
 │   ├── lan-scanner/             # App 11  v0.1.1
 │   ├── tester/                  # App 13
 │   ├── ncir_thermometer/        # App 15  v0.2.0

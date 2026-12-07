@@ -1,0 +1,9 @@
+{
+  "package_name": "sdr-receiver",
+  "version": "0.1.0",
+  "app_name": "SDR Receiver",
+  "bin_name": "sdr-receiver",
+  "description": "App10 SDR receiver: RTL-SDR FM/MW/SW reception with spectrum and waterfall (receive only). Framebuffer UI, 320x170.",
+  "runtime": "legacy-deb-only",
+  "caps": ["keyboard", "audio", "filesystem"]
+}

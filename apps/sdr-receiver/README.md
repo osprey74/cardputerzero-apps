@@ -1,0 +1,61 @@
+# App10 SDR Receiver（`sdr-receiver`）
+
+RTL-SDR（USB）で FM・中波・短波の放送を受信するアプリです。
+画面は 320×170 のフレームバッファへ直接描きます（Python・Pillow＋numpy）。
+受信だけを行い、電波の送信はしません。
+
+uConsole で作った受信部（[`bcl_log/`](bcl_log/) の `sdr.py` と `ui.py` の RX・SCOPE 画面）を、CardputerZero に移したものです。
+BCL ログ（UpNote への投稿）はまだ載せていません。`bcl_log/` は uConsole 版としてそのまま残しています。
+
+## 画面
+
+| 画面 | 内容 |
+|---|---|
+| 1 RX | バンド・周波数・S メータ（IQ 電力から求めた相対レベル） |
+| 2 SCOPE | 上段はスペクトラム、下段はウォーターフォール。中央の縦線が同調中の周波数。幅は ±144 kHz と ±12 kHz を切り替えられる |
+
+## キー操作
+
+| キー | 動作 |
+|---|---|
+| Z／C（←→） | 同調（FM 100 kHz・MW 9 kHz・SW 5 kHz ずつ） |
+| F／X（↑↓） | 同調（上の 10 倍ずつ） |
+| B | バンドの切り替え（FM → MW → SW） |
+| Enter | 受信の開始・停止（起動時は自動で開始） |
+| W | SCOPE の幅（±144 kHz・±12 kHz） |
+| Tab・1・2 | 画面の切り替え |
+| Fn＋A／S／D | 音量（スピーカー全体・ランチャーと同じ `pactl` で変更）。変えた値を見出しに 1.5 秒表示。ミュートは Fn+A でだけ解除し、ミュート中の音量キーは値だけを変える（表示は `MUTE 45%`） |
+| S | 画面を PNG で保存（`~/sdr_shots/`） |
+| Q | 終了 |
+
+## 仕組み
+
+- librtlsdr を ctypes で直接呼びます（pyrtlsdr を使わない）。Debian の `librtlsdr0` でも、ソースから入れた rtl-sdr-blog 版でも動きます。
+- 288 kHz で読みます（uConsole 版は 960 kHz）。実機の CPU では、960 kHz を numpy でフィルタにかけると 1 ブロックの処理が読み込みの間隔（約 0.1 秒）を超えたためです。帯域を絞るフィルタは RTL2832 の中で済みます。
+- 復調は numpy だけで行います（scipy を使わない）。間引き FIR で 48 kHz の音声にします。FM は 75 µs のデエンファシスをかけます。AM は局の ±5 kHz だけを切り出してから包絡線を取ります。
+- AM は RTL-SDR の中央に出る直流の山を避けるため、局から 60 kHz ずらして同調し、デジタルで中央へ戻します。FM は幅が 200 kHz あってずらす余地がないため、中央で受けます。
+- 音声は `pacat` で PipeWire に流します。実機のスピーカー（ES8389）は PipeWire が使っていて、ALSA の `default` は HDMI を指すためです。`pacat` が無いときは `aplay`（出力先は環境変数 `SDR_APLAY_DEVICE`）を使います。
+- デバイスは起動時に 1 回だけ開き、終了まで閉じません。同調は読みの合間に入れます。どちらも uConsole で RTL-SDR Blog V4 が止まった経験によるものです（HANDOFF 2026-07-08）。
+
+## 準備（実機・初回のみ）
+
+1. **librtlsdr** を入れます。RTL-SDR Blog V4 は、Debian の `librtlsdr0` の版によっては動きません。まず `apt-get -s install librtlsdr0 rtl-sdr` で試算し、カメラ関連が巻き込まれないことを確かめてから入れます。入れたら `rtl_test -t` を実行し、`Blog V4` と `R828D` が表示されることを確かめます。表示されないときは `scripts/setup_rtlsdr.sh`（rtl-sdr-blog 版のビルド）を使います。
+2. **DVB-T ドライバの無効化**は、このパッケージが `/etc/modprobe.d/sdr-receiver-dvb.conf` を置き、導入時に読み込み済みのドライバも外します。
+
+## 動作確認（PC・実機の SSH）
+
+```bash
+# 疑似 IQ で画面を確認（PC でも動く・音は出さない）
+python3 src/sdr_receiver.py --demo --headless --script "2 shot /tmp/rx.png; 2.1 tab; 4 shot /tmp/scope.png; 5 quit"
+# 実機で LCD に触れずに受信を確かめる
+python3 src/sdr_receiver.py --headless --no-audio --script "3 shot /tmp/rx.png; 3.1 tab; 5 shot /tmp/scope.png; 6 quit"
+# テスト（復調した音の周波数・隣の局の除去・フィルタの継ぎ目）
+python3 -m unittest discover -s tests
+```
+
+## パッケージ
+
+```bash
+bash scripts/pack_deb.sh apps/sdr-receiver        # 実機上で（リポジトリのルートから）
+apt-get -s install ./apps/sdr-receiver/dist-cz/*.deb
+```

@@ -126,6 +126,7 @@
 | 2026-12-03 | **本体の USB の構成を実機で確認（§9.1「USB の構成と同時接続」）**。CM0 の USB（USB 2.0）の先に 4 ポートのハブ（Genesys Logic `05e3:0610`）があり、Port 1＝内蔵有線 LAN・**Port 2＝USB-A・Port 3＝左の USB-C**（`lsusb -t` で 1 台ずつ挿して確認）。両者はハブの別ポートなので**電気的には同時に使える見込み**だが、**2 つのコネクタが隣り合っていて、CoreS3 と RTL-SDR のケーブルを物理的に同時に挿せない**（総司確認）。対策は短い延長ケーブルか L 字アダプタを第一候補とする。RTL-SDR にはカーネルの DVB-T ドライバ `dvb_usb_rtl28xxu` が自動で割り当てられることも確認 |
 | 2026-12-07 | **App02 にレンジテスト受信を実装（0.1.0・Python）＋ C6L に固定点モードを追加（Nostos）**。固定点の C6L が 10 秒ごとに送る Nostos ビーコンを Cap LoRa-1262 で受け、同じ Cap の GPS で距離・RSSI・SNR・到達率を記録。室内の窓際で 30 分・177 通を欠けなく受信し、距離も記録できた。屋外での計測は未実施（§3 App02「レンジテスト（Nostos ビーコン版）」）。 |
 | 2026-12-07 | **Cap LoRa-1262 の交換品が到着**。Cap の 5V を入れると 0.39 秒後から `/dev/serial0` に NMEA が届き、触れずに 20 秒間途切れず受信（161 行・GP 系の RMC／GGA／GSA／GSV など）。GPS ロガー（設定を `"grove"` から `"auto"` へ）が Cap を使い、衛星 5 個で測位（総司確認）。星座盤の設定も `"auto"` に戻した。Grove の GPS ユニットを C6L へ戻し、SX1262 で C6L のビーコン（ダブルクリックによる送信 3 回）を 3 通とも受信（CRC 正常・室内近距離で −48dBm）。交換品の Cap は GPS・LoRa とも正常（§9.1）。 |
+| 2026-12-07 | **App10 `sdr-receiver` を CardputerZero に移植（0.1.0・Python）・実機で FM 受信と試聴を確認**。uConsole 版（`bcl_log/`）の RX・SCOPE 画面を `shared/fb_ui` のキーボード操作で作り直した（CoreS3 と RTL-SDR は USB コネクタが干渉して同時に挿せないため、Chain Encoder は後回し）。依存を増やさないよう、pyrtlsdr の代わりに ctypes で librtlsdr を呼び、scipy を使わず numpy だけで復調する。導入は `librtlsdr0`・`rtl-sdr`（Debian 2.0.2）だけで、**RTL-SDR Blog V4（R828D）を標準の librtlsdr で認識**（rtl-sdr-blog 版のビルドは不要）。DVB-T ドライバの blacklist は .deb に含めた（`/etc/modprobe.d/sdr-receiver-dvb.conf`）。⚠️ **CM0 では 960kHz の IQ を numpy でフィルタにかけると 1 ブロック 116ms で実時間（107ms）を超えた**ため、**288kHz で読む**方式に変更（帯域を絞るフィルタは RTL2832 の中で済む）。23ms／ブロック・30 秒間 9.867 ブロック／秒（計算値 9.868）で実時間に追いつくことを確認。代わりに SCOPE の広い表示は ±144kHz。AM は直流の山を避けるため局から 60kHz ずらして同調する。**音声**: ES8389 は PipeWire が使っていて ALSA の `default` は HDMI を指すため、`pacat` で PipeWire へ流す。**音量キー**は Fn+A＝`KEY_MUTE`・Fn+S＝`KEY_VOLUMEDOWN`・Fn+D＝`KEY_VOLUMEUP`（実機で記録）。アプリ起動中はランチャーが処理しないため、アプリが `pactl` でスピーカーの音量を変える（ミュートは Fn+A でだけ解除・総司様の判断）。BCL ログ（UpNote 投稿）は未移植 |
 
 ---
 
@@ -4760,7 +4761,7 @@ CardputerZero 向けアプリ群。Rust (czdev/LVGL) + Python で実装。
 - ⚠️ **2 つのコネクタが隣り合っていて、CoreS3 のケーブルと RTL-SDR を物理的に同時に挿せない**（総司確認）。CoreS3（経路 B）と App10 の RTL-SDR を同時に使うには対策が要る
 - ⚠️ 回路図 V0.6.1 p.10 のとおり、**USB-A と左の USB-C の電流は合計 1A まで**。CoreS3 は自分の電源で動かす（§1.6）。RTL-SDR V4 の実際の消費電流は未確認
 - [ ] **[USB・物理干渉]** 対策を決めて実機で 2 台同時の接続を確認する。候補（優先順）: ① 短い USB-A 延長ケーブル（オス・メス）か L 字の USB-C プラグで干渉を避ける ② どちらかのポートに USB ハブ（電源付きが望ましい・1A の制限は変わらない） ③ App10 は Cap を使わないので、CoreS3 と Grove の UART を直結する（CoreS3 の Port C は Chain Encoder が使っているため FW で別のピンに UART を割り当てる・5V はつながず GND／TX／RX のみ・受信先は `/dev/serial0`） ④ EXT の HAT USB（Port 4 と推定・`PYG1_HAT_SW` で切替・未検証）
-- [ ] **[App 10]** RTL-SDR を挿すとカーネルの DVB-T ドライバ `dvb_usb_rtl28xxu` が自動で割り当てられる（2026-12-03 確認）。librtlsdr を使うソフトはこのままでは `usb_claim_interface error -6` で失敗するのが一般的なため、ドライバを blacklist する（`sudo` が要るので総司様が実行）
+- [x] **[App 10]** RTL-SDR を挿すとカーネルの DVB-T ドライバ `dvb_usb_rtl28xxu` が自動で割り当てられる（2026-12-03 確認）。→ 2026-12-07 `sdr-receiver` の .deb に blacklist（`/etc/modprobe.d/sdr-receiver-dvb.conf`）を含め、導入時に読み込み済みのドライバも外すようにした。実機で `rtl_test -t` が V4 を認識
 
 ### 9.2 ソフトウェア・ツールチェーン検証
 

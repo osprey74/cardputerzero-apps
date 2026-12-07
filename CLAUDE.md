@@ -35,7 +35,7 @@ M5Stack CardputerZero 向けに開発するアプリ群のモノレポ。方針�
 | 07 | `wifi-analyzer` | ★★★☆☆ | Wi-Fi 環境解析（AP 一覧・チャンネルマップ・信号グラフ） | 0.1.1 実装済み・Python |
 | 08 | `nfc-checkpoint` | ★★★☆☆ | NFC タグ × GPS 座標のチェックポイント記録（Cap 2 種を差し替え） | 未着手 |
 | 09 | `nfc-lora-auth` | ★★☆☆☆ | NFC × LoRa オフグリッド認証 PoC（研究・学習用途） | 未着手 |
-| 10 | `sdr-receiver` | ★★★★☆ | RTL-SDR V4 による広帯域受信（旧 App12 統合・BCL ログモード） | uConsole で試作中 |
+| 10 | `sdr-receiver` | ★★★★☆ | RTL-SDR V4 による広帯域受信（旧 App12 統合・BCL ログモード） | 0.1.0 受信と SCOPE を移植・Python・実機で FM 受信と試聴を確認（2026-12-07・288kHz で読む・音声は pacat で PipeWire へ）。BCL ログは uConsole 版（`bcl_log/`）のみ |
 | 11 | `lan-scanner` | ★★★★☆ | 接続中サブネットの機器発見・ポート確認 | 0.1.1 実装済み・Python |
 | 13 | `tester` | ★★★★☆ | INA226 DC 電圧/電流テスター (Grove I2C) | ほぼ未着手 |
 | 14 | `qr-toolkit` | ★★★★☆ | IMX219 カメラによる QR 読取・解析・構造学習（標準版限定） | 未着手（フォルダ未作成） |
@@ -61,7 +61,7 @@ cardputerzero-apps/
 │   ├── wifi-analyzer/           # App07 0.1.1（Python）
 │   ├── nfc-checkpoint/          # App08（空）
 │   ├── nfc-lora-auth/           # App09（空）
-│   ├── sdr-receiver/            # App10 uConsole で試作中
+│   ├── sdr-receiver/            # App10 0.1.0 受信と SCOPE（Python・src/）＋uConsole 版 BCL ログ（bcl_log/）
 │   ├── lan-scanner/             # App11 0.1.1（Python・data/oui.tsv.gz）
 │   ├── tester/                  # App13
 │   ├── ncir_thermometer/        # App15 0.2.0（Python・fb UI。PC 用 PoC thermometer_poc.py も残す）
@@ -87,7 +87,7 @@ cardputerzero-apps/
 
 ## 技術スタック
 
-- **言語**: 方針は Rust 第一・C フォールバック（HANDOFF §2.7.6）。ただし開発機にも実機にも aarch64 Linux 向けの Rust ビルド環境がまだ無く、**実装済みのアプリ（App01・02・05・07・11・15・16）はすべて Python**（2026-11-19 総司様の判断で例外として記録）。依存は工場出荷イメージにある Python 3.13・Pillow・numpy のみとし、`apt` での追加導入を避ける
+- **言語**: 方針は Rust 第一・C フォールバック（HANDOFF §2.7.6）。ただし開発機にも実機にも aarch64 Linux 向けの Rust ビルド環境がまだ無く、**実装済みのアプリ（App01・02・05・07・10・11・15・16）はすべて Python**（2026-11-19 総司様の判断で例外として記録）。依存は工場出荷イメージにある Python 3.13・Pillow・numpy のみとし、`apt` での追加導入を避ける（例外は App10 の `librtlsdr0`・`rtl-sdr`。scipy・pyrtlsdr は使わない）
 - **UI**: LVGL・SDL2 は使わない。LCD は `/dev/fb0` へ直接描画（320×170・RGB565）、キーボードは evdev（`tca8418c`）を直接読む（HANDOFF §4.2.1）。共通部品は `shared/fb_ui`（日本語は Noto Sans CJK・F/X/C/Z の単独押しもカーソル扱い）。標準ランチャー自体は LVGL 製
 - **ランタイム**: `legacy-deb-only`（単体起動。`lvgl-dlopen` は不採用）。登録は `/usr/share/APPLaunch/applications/<name>.desktop`
 - **パッケージ**: `scripts/pack_deb.sh apps/<app>` で `.deb` を作る（`packaging/{meta.env,build.sh,stage.sh,launcher.sh,postinst}`）。開発機に `dpkg-deb` が無いため実機上で実行する。czdev CLI（CardputerZero-AppBuilder）は使っていない

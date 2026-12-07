@@ -1,0 +1,11 @@
+#!/bin/sh
+# postinst — LCD・キーボード・USB（RTL-SDR）・音声へのアクセス権を付与し、
+# 読み込み済みの DVB-T ドライバを外す（RTL-SDR を挿したままでも再起動なしで使えるように）。
+set -e
+for grp in video input render plugdev audio; do
+    if getent group "$grp" >/dev/null 2>&1 && id -u pi >/dev/null 2>&1; then
+        usermod -aG "$grp" pi || true
+    fi
+done
+modprobe -r rtl2832_sdr dvb_usb_rtl28xxu rtl2832 rtl2830 2>/dev/null || true
+exit 0

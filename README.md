@@ -62,7 +62,7 @@ Cap A and Cap B share the same top-slot connector and cannot be mounted simultan
 | 07 | [`wifi-analyzer`](./apps/wifi-analyzer/) | ★★★☆☆ | Built-in | Nearby access-point list, 2.4 GHz channel map and signal graph (receive-only) | **v0.1.1** |
 | 08 | `nfc-checkpoint` | ★★★☆☆ | Cap A + Cap B | NFC tag + GPS waypoint checkpoint logger | Planned |
 | 09 | `nfc-lora-auth` | ★★☆☆☆ | Cap A + Cap B | Off-grid badge auth PoC (NFC scan → LoRa relay) | Planned |
-| 10 | `sdr-receiver` | ★★★★☆ | RTL-SDR V4 | Wideband SDR receiver + integrated spectrum monitor (FM / ADS-B / AIS / NOAA APT / rtl_433) | Prototype (on uConsole) |
+| 10 | `sdr-receiver` | ★★★★☆ | RTL-SDR V4 | Wideband SDR receiver + integrated spectrum monitor (FM / ADS-B / AIS / NOAA APT / rtl_433) | 0.1.0 FM/MW/SW reception + spectrum/waterfall, verified on device (BCL log: uConsole only) |
 | 11 | [`lan-scanner`](./apps/lan-scanner/) | ★★★★☆ | Built-in | Host discovery (ICMP + ARP), mDNS/DNS names, vendor lookup and TCP port check on the connected subnet | **v0.1.1** |
 | 13 | `tester` | ★★★★☆ | INA226 (Grove I2C) | DC voltage/current tester | Planned |
 | 14 | `qr-toolkit` | ★★★★☆ | Built-in camera (standard edition) | QR code reader and structure analyzer | Planned |
@@ -101,7 +101,7 @@ cardputerzero-apps/
 │   ├── wifi-analyzer/           # App 07  v0.1.1
 │   ├── nfc-checkpoint/          # App 08
 │   ├── nfc-lora-auth/           # App 09
-│   ├── sdr-receiver/            # App 10  prototype
+│   ├── sdr-receiver/            # App 10  0.1.0 (Python)
 │   ├── lan-scanner/             # App 11  v0.1.1
 │   ├── tester/                  # App 13
 │   ├── ncir_thermometer/        # App 15  v0.2.0
