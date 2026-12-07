@@ -249,6 +249,13 @@ class Receiver:
         self.gain_idx = GAINS.index(self.band[5])
         self._pending_gain = self.gain_idx
 
+    def goto(self, band_name: str, freq_khz: int) -> None:
+        """バンドと周波数を直接指定する（LIST から選んだとき）。ゲインはそのバンドの既定に戻る。"""
+        idx = [b[0] for b in BANDS].index(band_name)
+        self.set_band(idx - self.band_idx)
+        self.freq_khz = int(freq_khz)
+        self._pending_freq = self._center_hz()
+
     def tune(self, steps: int) -> None:
         self.freq_khz = max(1, self.freq_khz + steps * self.band[3])
         self._pending_freq = self._center_hz()

@@ -24,6 +24,8 @@ class EncoderTest(unittest.TestCase):
         self.rx = FakeRx()
         self.app = sdr_receiver.SdrApp.__new__(sdr_receiver.SdrApp)
         self.app.rx, self.app.view = self.rx, "RX"
+        self.app.stations, self.app.cursor = sdr_receiver.stationlist.StationList([]), 0
+        self.rx.band = ("FM", 80400, "WFM", 100, "fm", None)
 
     def test_rotation(self):
         self.assertTrue(self.app.on_encoder(inp(red_rot=-3, blue_rot=1)))
@@ -39,7 +41,7 @@ class EncoderTest(unittest.TestCase):
         self.app.on_encoder(inp(red_press=1))
         self.assertEqual(self.app.view, "SCOPE")
         self.app.on_encoder(inp(red_press=1))
-        self.assertEqual(self.app.view, "RX")
+        self.assertEqual(self.app.view, "LIST")       # LIST での赤の押下は局の決定（test_stationlist）
 
     def test_no_input(self):
         self.assertFalse(self.app.on_encoder(inp()))

@@ -35,7 +35,7 @@ M5Stack CardputerZero 向けに開発するアプリ群のモノレポ。方針�
 | 07 | `wifi-analyzer` | ★★★☆☆ | Wi-Fi 環境解析（AP 一覧・チャンネルマップ・信号グラフ） | 0.1.1 実装済み・Python |
 | 08 | `nfc-checkpoint` | ★★★☆☆ | NFC タグ × GPS 座標のチェックポイント記録（Cap 2 種を差し替え） | 未着手 |
 | 09 | `nfc-lora-auth` | ★★☆☆☆ | NFC × LoRa オフグリッド認証 PoC（研究・学習用途） | 未着手 |
-| 10 | `sdr-receiver` | ★★★★☆ | RTL-SDR V4 による広帯域受信（旧 App12 統合・BCL ログモード） | 0.3.1 受信と SCOPE を移植・Python・実機で FM 受信と試聴を確認（2026-12-07・288kHz で読む・音声は pacat で PipeWire へ）。CoreS3 経由の Chain Encoder 操作を追加（実機で確認）。15m ワイヤーで短波を試聴（6170kHz・2026-12-07）。自動ゲインで入口が飽和するため G キーでゲインを切り替え、AM の既定は 43.9dB（0.3.1）。BCL ログは uConsole 版（`bcl_log/`）のみ |
+| 10 | `sdr-receiver` | ★★★★☆ | RTL-SDR V4 による広帯域受信（旧 App12 統合・BCL ログモード） | 0.4.1 受信と SCOPE を移植・Python・実機で FM 受信と試聴を確認（2026-12-07・288kHz で読む・音声は pacat で PipeWire へ）。CoreS3 経由の Chain Encoder 操作を追加（実機で確認）。15m ワイヤーで短波を試聴（6170kHz・2026-12-07）。自動ゲインで入口が飽和するため G キーでゲインを切り替え、AM の既定は 43.9dB（0.3.1）。既知局リストから選局・局名表示（0.4.0）。BCL ログは uConsole 版（`bcl_log/`）のみ |
 | 11 | `lan-scanner` | ★★★★☆ | 接続中サブネットの機器発見・ポート確認 | 0.1.1 実装済み・Python |
 | 13 | `tester` | ★★★★☆ | INA226 DC 電圧/電流テスター (Grove I2C) | ほぼ未着手 |
 | 14 | `qr-toolkit` | ★★★★☆ | IMX219 カメラによる QR 読取・解析・構造学習（標準版限定） | 未着手（フォルダ未作成） |
@@ -61,7 +61,7 @@ cardputerzero-apps/
 │   ├── wifi-analyzer/           # App07 0.1.1（Python）
 │   ├── nfc-checkpoint/          # App08（空）
 │   ├── nfc-lora-auth/           # App09（空）
-│   ├── sdr-receiver/            # App10 0.3.1 受信と SCOPE（Python・src/）＋uConsole 版 BCL ログ（bcl_log/）
+│   ├── sdr-receiver/            # App10 0.4.1 受信と SCOPE（Python・src/）＋uConsole 版 BCL ログ（bcl_log/）
 │   ├── lan-scanner/             # App11 0.1.1（Python・data/oui.tsv.gz）
 │   ├── tester/                  # App13
 │   ├── ncir_thermometer/        # App15 0.2.0（Python・fb UI。PC 用 PoC thermometer_poc.py も残す）
