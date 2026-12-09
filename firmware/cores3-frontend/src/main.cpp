@@ -36,6 +36,7 @@
 #include <string.h>
 #include <limits.h>
 #include <esp_heap_caps.h>   // PSRAM 確保 (ArduinoJson allocator)
+#include <NimBLEDevice.h>    // BLE 試作 (2026-12-09): USB と同じ JSON 行を BLE でも送る
 
 // Wi-Fi 認証情報 (secrets.h は .gitignore 済み)。無ければ未設定として吸収しビルド可。
 //   新形式: secrets.h で WIFI_APS を X("ssid","pass") の並びとして定義 (複数登録可)。
@@ -189,7 +190,74 @@ static uint8_t g_enc_uid[ENC_MAX + 1][4] = {{0}};
 static bool    g_enc_uid_ok[ENC_MAX + 1] = {false};
 static int8_t  g_enc_ident[ENC_MAX + 1]  = {-1};  // ENC_IDENTITY index / -1=unknown
 
-#define FW_VERSION "0.8.0"   // ノブ押下を 15ms ごとに読み、押下回数 pc を JSON 送出 (短い押下の取りこぼし対策)
+#define FW_VERSION "0.9.0-ble"   // BLE 試作: USB と同じ JSON 行を BLE (NUS) でも通知。各行に通し番号 seq
+// 0.8.0: ノブ押下を 15ms ごとに読み、押下回数 pc を JSON 送出 (短い押下の取りこぼし対策)
+
+// ---- BLE 試作 (HANDOFF 2026-12-09) ------------------------------------------
+// Nordic UART Service の TX (notify) だけを持つ読み出し専用の送り口。外から書き込む口は作らない。
+// 1 行が MTU に収まらないことがあるので、行を (MTU-3) バイトずつに分けて通知し、受け側が '\n' までつなぐ。
+// 試作のため暗号化・ペアリングはしない (近くの機器からテレメトリは見える。CoreS3 を操作する経路は無い)。
+static const char* BLE_NAME    = "CZ-FRONT";
+static const char* NUS_SERVICE = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
+static const char* NUS_TX      = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
+static NimBLEServer*         g_ble_srv = nullptr;
+static NimBLECharacteristic* g_ble_tx  = nullptr;
+static volatile uint16_t     g_ble_mtu = 23;      // 交渉後の ATT MTU (既定 23)
+static volatile bool         g_ble_conn = false;
+static uint32_t              g_ble_fail = 0;      // notify に失敗したチャンク数 (試作の記録用)
+static uint32_t              g_seq = 0;           // 送った JSON 行の通し番号 (USB と BLE で同じ値)
+
+class BleServerCB : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
+    g_ble_conn = true;
+    // 監視タイムアウトを 4 秒に広げる。初期値（受け側 BlueZ の既定）では接続の約 1 秒後に
+    // 理由 520（HCI 接続タイムアウト）で切れていた（2026-12-09）。間隔 15〜30ms・レイテンシ 0。
+    s->updateConnParams(info.getConnHandle(), 12, 24, 0, 400);
+    Serial.printf("{\"log\":\"ble\",\"ev\":\"conn\",\"itvl\":%u,\"tmo\":%u}\n",
+                  info.getConnInterval(), info.getConnTimeout());
+  }
+  void onConnParamsUpdate(NimBLEConnInfo& info) override {
+    Serial.printf("{\"log\":\"ble\",\"ev\":\"params\",\"itvl\":%u,\"tmo\":%u}\n",
+                  info.getConnInterval(), info.getConnTimeout());
+  }
+  void onDisconnect(NimBLEServer* s, NimBLEConnInfo& info, int reason) override {
+    g_ble_conn = false;
+    g_ble_mtu = 23;
+    Serial.printf("{\"log\":\"ble\",\"ev\":\"disc\",\"reason\":%d}\n", reason);
+    NimBLEDevice::startAdvertising();
+  }
+  void onMTUChange(uint16_t mtu, NimBLEConnInfo& info) override {
+    g_ble_mtu = mtu;
+    Serial.printf("{\"log\":\"ble\",\"ev\":\"mtu\",\"mtu\":%u}\n", mtu);
+  }
+};
+
+static void bleBegin() {
+  NimBLEDevice::init(BLE_NAME);
+  NimBLEDevice::setMTU(517);
+  g_ble_srv = NimBLEDevice::createServer();
+  g_ble_srv->setCallbacks(new BleServerCB());
+  NimBLEService* svc = g_ble_srv->createService(NUS_SERVICE);
+  g_ble_tx = svc->createCharacteristic(NUS_TX, NIMBLE_PROPERTY::NOTIFY);
+  // NimBLE 2.x ではサービスはサーバーの開始 (広告の開始) と同時に始まる
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->setName(BLE_NAME);
+  adv->addServiceUUID(NUS_SERVICE);
+  adv->enableScanResponse(true);
+  adv->start();
+  Serial.printf("{\"log\":\"ble\",\"ev\":\"adv\",\"name\":\"%s\"}\n", BLE_NAME);
+}
+
+// 1 行 (改行付き) を MTU-3 バイトずつ通知する。つながっていなければ何もしない。
+static void bleSendLine(const char* line, size_t len) {
+  if (!g_ble_conn || g_ble_tx == nullptr || g_ble_srv->getConnectedCount() == 0) return;
+  size_t chunk = (size_t)g_ble_mtu > 3 ? (size_t)g_ble_mtu - 3 : 20;
+  if (chunk > 509) chunk = 509;
+  for (size_t off = 0; off < len; off += chunk) {
+    size_t n = (len - off < chunk) ? len - off : chunk;
+    if (!g_ble_tx->notify((const uint8_t*)line + off, n)) g_ble_fail++;
+  }
+}
 
 // ---- IMU 水準器・下げ振り (内蔵 BMI270) ------------------------------------
 // 単体アプリ firmware/cores3-level と同じ角度ロジック。協働中も CoreS3 画面の
@@ -1514,12 +1582,17 @@ void setup() {
   // Wi-Fi: secrets.h の AP 群を WiFiMulti に登録 (1 件でもあれば有効)。
   int aps = wifiRegisterAPs();
   g_wifi_configured = (aps > 0);
+#ifdef BLE_POC_NO_WIFI
+  g_wifi_configured = false;   // BLE 試作の切り分け用: Wi-Fi を使わない (2026-12-09)
+#endif
   if (g_wifi_configured) WiFi.mode(WIFI_STA);
   Serial.printf("{\"log\":\"wifi_cfg\",\"ap_count\":%d}\n", aps);
 
   // ネットワーク処理は core 0 のバックグラウンドタスクへ (メインループを止めない)。
   // HTTPS/TLS でスタックを使うため余裕を持って 20KB 確保。
   xTaskCreatePinnedToCore(netTask, "net", 20480, nullptr, 1, nullptr, 0);
+
+  bleBegin();
 }
 
 // TIMER ページの出入りに合わせて I2C を停止/再開する (Wi-Fi は netTask が g_radio_off で切替)。
@@ -1697,19 +1770,26 @@ void loop() {
   }
 
   // ---- JSON 1 行送信 ----
-  char buf[768];
-  snprintf(buf, sizeof(buf),
-           "{\"bat\":{\"pct\":%d,\"chg\":%d,\"v\":%.2f},"
+  char buf[800];
+  int blen = snprintf(buf, sizeof(buf),
+           "{\"seq\":%lu,\"ble\":{\"conn\":%d,\"mtu\":%u,\"fail\":%lu},"
+           "\"bat\":{\"pct\":%d,\"chg\":%d,\"v\":%.2f},"
            "\"ina\":{\"v\":%.3f,\"i\":%.4f,\"p\":%.4f},"
            "\"ncir\":{\"t_obj\":%.2f,\"t_amb\":%.2f},"
            "\"mag\":{\"ok\":%d,\"x\":%.2f,\"y\":%.2f,\"z\":%.2f,\"heading\":%.1f},"
            "\"acc\":{\"ok\":%d,\"x\":%.4f,\"y\":%.4f,\"z\":%.4f},"
            "\"enc\":%s}",
+           (unsigned long)g_seq++, g_ble_conn ? 1 : 0, (unsigned)g_ble_mtu, (unsigned long)g_ble_fail,
            g_r.bat_pct, g_r.bat_chg, g_r.bat_v,
            g_r.ina_v, g_r.ina_i, g_r.ina_p, g_r.t_obj, g_r.t_amb,
            g_r.mag_ok, g_r.mx, g_r.my, g_r.mz, heading,
            acc_ok, acx, acy, acz, encbuf);
   Serial.println(buf);
+  if (blen > 0 && blen < (int)sizeof(buf) - 1) {     // BLE には改行付きで同じ行を送る
+    buf[blen] = '\n';
+    bleSendLine(buf, blen + 1);
+    buf[blen] = '\0';
+  }
 
   // ---- 液晶 (現在ページを描画) ----
   drawCurrentPage();

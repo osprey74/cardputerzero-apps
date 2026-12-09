@@ -87,7 +87,7 @@ cardputerzero-apps/
 
 ## 技術スタック
 
-- **言語**: 方針は Rust 第一・C フォールバック（HANDOFF §2.7.6）。ただし開発機にも実機にも aarch64 Linux 向けの Rust ビルド環境がまだ無く、**実装済みのアプリ（App01・02・05・07・10・11・15・16）はすべて Python**（2026-11-19 総司様の判断で例外として記録）。依存は工場出荷イメージにある Python 3.13・Pillow・numpy のみとし、`apt` での追加導入を避ける（例外は App10 の `librtlsdr0`・`rtl-sdr`。scipy・pyrtlsdr は使わない）
+- **言語**: 方針は Rust 第一・C フォールバック（HANDOFF §2.7.6）。ただし開発機にも実機にも aarch64 Linux 向けの Rust ビルド環境がまだ無く、**実装済みのアプリ（App01・02・05・07・10・11・15・16）はすべて Python**（2026-11-19 総司様の判断で例外として記録）。依存は、実績のあるライブラリなら追加してよい（2026-12-09 総司様の判断で「工場出荷イメージにあるものだけ」の方針を解除）。入れるときは Debian の公式パッケージ（apt）を優先し、`apt-get -s install` の試算でカメラ関連が巻き込まれないことを確かめる。これまでの追加は App10 の `librtlsdr0`・`rtl-sdr`、CoreS3 の BLE 試作用の `python3-bleak`
 - **UI**: LVGL・SDL2 は使わない。LCD は `/dev/fb0` へ直接描画（320×170・RGB565）、キーボードは evdev（`tca8418c`）を直接読む（HANDOFF §4.2.1）。共通部品は `shared/fb_ui`（日本語は Noto Sans CJK・F/X/C/Z の単独押しもカーソル扱い）。標準ランチャー自体は LVGL 製
 - **ランタイム**: `legacy-deb-only`（単体起動。`lvgl-dlopen` は不採用）。登録は `/usr/share/APPLaunch/applications/<name>.desktop`
 - **パッケージ**: `scripts/pack_deb.sh apps/<app>` で `.deb` を作る（`packaging/{meta.env,build.sh,stage.sh,launcher.sh,postinst}`）。開発機に `dpkg-deb` が無いため実機上で実行する。czdev CLI（CardputerZero-AppBuilder）は使っていない

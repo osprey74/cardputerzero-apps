@@ -132,6 +132,8 @@
 | 2026-12-07 | **KS Update #16「Shipping Progress, Software Updates & What's Next」（2026-12-07）を反映**（番号は前回 #15 からの推定）。①**OTA 更新**（Settings > System > Software・手動実行）でカメラドライバの互換性改善・無線の地域設定などを配布。**OTA が何を更新するか（libcamera・Camera アプリの版）は告知に記載なし**。実施前に全パッケージの版を [`docs/device/packages_2026-12-07_pre-ota.tsv`](docs/device/packages_2026-12-07_pre-ota.tsv) に記録（§9.1「OTA 更新前の版の記録」）。②**標準 LoRa アプリ v1.0.4 に地域設定**を追加。旧版の既定は 868MHz で、日本では使わず **JP を選ぶ**よう公式が明記。ストアの他社製無線アプリも各国の法令順守は利用者の責任。③付属の「868MHz」表記アンテナは 868／915MHz の両方で整合を確認済みとの説明（**920MHz 帯への言及は無い**。国内では技適の認証アンテナであること〈§9.1 Cap A〉が根拠）。④電池は 0.2C 定格・充電表示 LED は IP2315 が直接制御、⑤電源スイッチ OFF で 2 秒以内に同期と読み取り専用化（§1.1）。App01 の記録中に OFF した場合に GPX が残るかは未確認。⑥開発コンテストを予告（詳細未発表）。ブラジル向けは通関で配送が滞っている |
 | 2026-12-07 | **App10 で短波の受信を実機で確認（15m ワイヤー・CoreS3 なし・20 時台）・0.3.0 でゲイン切替などを追加**。Debian の `librtlsdr0` 2.0.2 は `RTL-SDR Blog V4 Detected` と出し、HF もそのまま受信できた（rtl-sdr-blog 版は不要）。**6170kHz で音楽を試聴できた**（総司確認）。6100kHz は搬送波が見えるが雑音で聞き取れず、6055kHz（ラジオNIKKEI 第1）は雑音のみ。SSH で IQ を 1 秒ずつ取った搬送波の強さ（70Hz 幅で見た雑音の床との比）は、567kHz +29〜42dB・3925kHz +16〜30dB・6055kHz +13〜17dB・9595／9760kHz ほぼ 0dB。⚠️ **自動ゲインでは入口が飽和**していた（8 ビットの振幅 rms 106〜126／上限約 127・アプリの IQ 表示 −1〜−4dB）。中波は固定 38.6〜43.9dB で自動より約 13dB 強く出た（短波は測るたびの揺れの範囲内で差なし）。また SIG バーが帯域全体の電力で振れていたため、飽和中は局の有無に関係なく 3/4 前後で止まっていた。→ 0.3.0: **G キーでゲイン切替**（自動→43.9→38.6→29.7→19.7dB）、**AM の SIG を局の幅（±5kHz）の電力と雑音の床（全ビンの中央値）の比で測る**（FM は従来どおり）、帯域全体の IQ が −6dB を超えたら `OVL` を表示、**中波の既定を 567kHz**（札幌の地元局）に変更。rtl_sdr の `-g 0` は「自動」の意味なので、固定 0dB の測定には使えない |
 | 2026-12-07 | **App10 に既知局リストからの選局と局名表示を追加（0.4.0）**。画面 3 LIST に、uConsole 版 BCL ログと同じ `bcl_log/data/bcl_stations.yaml`（.deb に同梱・PyYAML は工場出荷のイメージにある）を周波数の順に 1 周波数 1 行で並べる。選ぶと 1800kHz 未満は MW、それ以上は SW に切り替えて周波数を合わせ（ゲインはそのバンドの既定）、RX に戻る。RX と SCOPE には、合わせた周波数がリストにあれば局名を出す（AM のみ・同じ周波数の複数局は「 / 」でつなぐ）。操作は Tab で RX→SCOPE→LIST、LIST では ↑↓ 選択・←→ ページ・Enter 決定。Chain Encoder は LIST で赤を回す＝選択・青を回す＝ページ・赤を押す＝決定（総司の承認による）。0.4.1: 実機の試用を受けて、LIST で `Esc` を押すと選局せずに開く前の画面へ戻り、1 局ずつの移動（↑↓・赤の回転）は端で反対側へ回るようにした（ページ送りは端で止める・総司の判断） |
+| 2026-12-09 | **依存の方針を変更し、CoreS3 との BLE 通信の試作を開始**。総司様の判断で「工場出荷イメージにあるものだけ」の方針を解除し、実績のあるライブラリなら採用してよいとした（§2.7.6）。CardputerZero と CoreS3 を USB の代わりに BLE でつなぐ試作に着手: CoreS3 に NimBLE-Arduino で読み出し専用の送り口（Nordic UART Service・USB と同じ JSON 行を分けて通知）を足し、CardputerZero は `python3-bleak` で受ける。USB と BLE を同時に受けて、遅れ・途切れ・Wi-Fi との干渉・距離・CoreS3 のバッテリの持ちを測ってから、`cores3_bridge` に正式に組み込むか決める。実機確認: CardputerZero に `hci0`・`bluez` 5.82 があり、`python3-bleak` の導入の試算で増えるのは `python3-bleak`・`python3-dbus-fast` の 2 つだけ（カメラ関連は巻き込まれない） |
+| 2026-12-09 | **CoreS3 の BLE 試作: 切断の原因は CardputerZero の Wi-Fi 省電力と判明し、省電力を常時オフにした**。CoreS3 FW 0.9.0-ble（NimBLE-Arduino 2.5.2・名前 `CZ-FRONT`・NUS の TX 通知だけ・各行に `seq`）と受信スクリプト [`firmware/cores3-frontend/tools/ble_probe.py`](firmware/cores3-frontend/tools/ble_probe.py)（bleak）で測定。接続はできるが約 1 秒で理由 520（HCI 接続タイムアウト）で切れ続けた。監視時間は BlueZ 側の 0.42 秒で、CoreS3 からの変更要求（4 秒）は受け入れられなかった。CoreS3 の Wi-Fi を止めても変わらず、CardputerZero の Wi-Fi を止める（内蔵の有線 LAN で SSH）と安定したため、**CardputerZero の無線チップ（BCM43439・Wi-Fi と Bluetooth でアンテナ共用）の共存が原因**と切り分けた。さらに **Wi-Fi の省電力を切ると、Wi-Fi をつけたまま（SSH も Wi-Fi 経由）60 秒で切断 0・抜け 0・行の間隔最大 485ms** になった。ただし Wi-Fi に約 3.7MB/秒の転送を流している間は 6 回切れた（そのつど自動で再接続・抜け 25 行）。総司の判断で省電力オフを永続化（`/etc/NetworkManager/conf.d/99-wifi-powersave-off.conf` に `wifi.powersave = 2`） |
 
 ---
 
@@ -970,6 +972,7 @@ APP_ICON=share/images/demo-sysdash.png
   - **C はフォールバック**（公式 example が最多。Rust の aarch64 クロス + 描画ライブラリが難航した場合）。
   - **本質的に Python なサイドカー**（App16 Skyfield・App14 picamera2/pyzbar・App13 検証スクリプト等）は従来どおり **Python（`legacy-deb-only` Python）** で継続。SysDashboard 等 Python example の成立実績あり。
   - **例外（2026-11-19 総司様決定）: App07 `wifi-analyzer`・App11 `lan-scanner` は Python で作る**。理由: 開発機にも実機にも aarch64 Linux 向けの Rust ビルド環境がまだ無いこと、星座盤で実証済みのフレームバッファ UI（Pillow＋numpy）と実機の日本語フォント（Noto Sans CJK）を使えば日本語の SSID やホスト名も表示できること、処理の中心が nmcli・ICMP・TCP 接続で計算が軽いこと。画面とキー入力の共通部品は `shared/fb_ui/` に切り出した。
+  - **依存の方針（2026-12-09 総司様決定）**: 「工場出荷イメージにある Python 3.13・Pillow・numpy だけを使う」方針を解除し、**実績のあるライブラリなら採用してよい**とした。入れるときは Debian の公式パッケージ（apt）を優先し、`apt-get -s install` の試算でカメラ関連（`libcamera*`・`rpicam-apps*`・`python3-picamera2`）が巻き込まれないことを確かめる（§9.1）。最初の適用は CardputerZero と CoreS3 の BLE 試作（CardputerZero 側 `python3-bleak` 0.22.3・CoreS3 側 NimBLE-Arduino）
 - 開発反復: czdev SDL2 エミュレータに依存せず、**実機（到着まで uConsole / QEMU aarch64 を代替）へ SSH デプロイして実行確認**する。
 
 **■ 標準雛形【実機実証済み 2026-07-08】: `templates/`（3 種）**
@@ -4797,6 +4800,28 @@ KS Update #16 の OTA（Settings > System > Software）は、カメラドライ�
 - [x] **[App 10]** RTL-SDR を挿すとカーネルの DVB-T ドライバ `dvb_usb_rtl28xxu` が自動で割り当てられる（2026-12-03 確認）。→ 2026-12-07 `sdr-receiver` の .deb に blacklist（`/etc/modprobe.d/sdr-receiver-dvb.conf`）を含め、導入時に読み込み済みのドライバも外すようにした。実機で `rtl_test -t` が V4 を認識
 - [x] **[App 10]** 0.3.0 の固定ゲインで 6100kHz・567kHz が自動ゲインより聞き取りやすくなるかを実機で比べる（2026-12-07 の短波試験の続き）。→ 2026-12-07 比較（S/N・聞き取れたかは総司確認）: 6170kHz 自動 20dB（×）・43.9dB 32dB（○）・38.6dB 28dB（○）・29.7dB 25dB（×）／567kHz 自動 15dB（×）・43.9dB 29dB（○）・38.6dB 25dB（○）・29.7dB 16dB（×）／6100kHz はどのゲインでも聞き取れず。**AM は 43.9dB が最良で、自動より 12〜14dB 良い**。`OVL` は出たり消えたりして安定しなかった
 - [x] **[App 10]** AM の起動時のゲインを 43.9dB にするか決める（FM は自動のまま）。`OVL` の表示がちらつく件（−6dB の境目付近で行き来していると推定）の対処も合わせて決める。→ 2026-12-07 総司の判断で 0.3.1: バンドを選ぶと MW・SW は 43.9dB、FM は自動に戻す。`OVL` は 0・255 に張り付いたサンプルが 0.1% を超えたら点け、2 秒保持する。実機で確認（総司確認）: 567kHz は自動で OVL・SIG 黄 1/4・雑音がひどい／43.9dB で OVL なし・雑音なし。6170kHz は自動で OVL・SIG 黄 1/2・雑音がひどい／43.9dB で OVL なし・ましだが雑音が出たり消えたりする（短波のフェージングと推定）。OVL の判定は意図どおり
+
+#### CoreS3 との BLE 接続（2026-12-09・試作）
+
+CoreS3 を USB の代わりに BLE でつなぐ試作。CoreS3 は FW 0.9.0-ble（USB の出力はそのまま・同じ JSON 行を NUS の TX で通知・各行に通し番号 `seq` と `ble` の状態）、CardputerZero は `python3-bleak` 0.22.3 で受ける（[`firmware/cores3-frontend/tools/ble_probe.py`](firmware/cores3-frontend/tools/ble_probe.py)）。
+
+| 条件（CoreS3 は Wi-Fi を止めた診断版） | 切断 | 抜け | 行の間隔の最大 |
+|---|---|---|---|
+| CardputerZero の Wi-Fi あり・省電力あり・SSH は Wi-Fi 経由 | 30 秒で 10 回 | 多数 | 11〜13 秒 |
+| Wi-Fi なし（内蔵の有線 LAN で SSH） | 0 回 | 0 行 | 245ms |
+| Wi-Fi あり・**省電力なし**・SSH は Wi-Fi 経由 | 0 回 | 0 行 | 485ms |
+| 上に加えて Wi-Fi で 150MB を転送（約 3.7MB/秒・40 秒） | 6 回（転送中のみ・自動で再接続） | 25 行 | 3.5 秒 |
+
+- ⚠️ **CardputerZero の Wi-Fi 省電力が有効だと BLE が約 1 秒で切れる**（理由 520＝HCI 接続タイムアウト・監視時間は BlueZ 側の 0.42 秒）。2026-12-09 に省電力オフを永続化した（NetworkManager の `conf.d` に `wifi.powersave = 2`）。`iw` は `/usr/sbin` にあり、`pi` の PATH には無い
+- CoreS3 から送った接続条件の変更要求（監視時間 4 秒）は CardputerZero 側に受け入れられなかった
+- 内蔵の有線 LAN（Port 1・`r8152`）で SSH できる。Wi-Fi を止めると `cardputerzero.local` の名前解決が不安定になったため、そのときは有線の IP アドレスを直接指定した
+- [ ] **[BLE]** Wi-Fi に大きな転送を流している間の切断への対策を決める（CardputerZero 側の監視時間を `/etc/bluetooth/main.conf` の `[LE]` で広げる案・受け入れる案）
+- [ ] **[BLE]** 次に CardputerZero を再起動したとき、`/usr/sbin/iw dev wlan0 get power_save` が `off` になっていることを確かめる（設定ファイルは NetworkManager の `--print-config` で読み込みを確認済み）
+- [x] **[BLE]** CoreS3 を Wi-Fi ありの試作版に戻して確かめ直す。→ 2026-12-09 戻した（Wi-Fi・NTP・天気も動作）。PC が USB を読んでいる間は BLE も正常（50 秒で 213 行・抜け 0・行の間隔最大 533ms）
+- [ ] **[BLE]** ⚠️ CoreS3 が **PC の USB につながっていて誰も読んでいない**とき、送出が約 20 秒に 1 行まで落ちる（`seq` もほぼ進まない・2 回再現）。USB への書き込みで待たされていると推測（未確認）。対策案: `Serial.setTxTimeoutMs(0)` で書き込みを待たないようにする。USB を外してバッテリで動かす本来の使い方で起きるかも確かめる
+- [ ] **[BLE]** 遅れの測定（CoreS3 を CardputerZero に USB でもつなぎ、同じ `seq` の到着時刻の差を見る・`ble_probe.py --usb auto`）
+- [ ] **[BLE]** CoreS3 のバッテリの持ち（USB を外して `ble_probe.py --csv` で残量を記録）
+- [ ] **[BLE]** 結果を見て `cores3_bridge` に BLE の受信口（自動再接続・USB との切替）を正式に組み込むか決める
 
 ### 9.2 ソフトウェア・ツールチェーン検証
 
