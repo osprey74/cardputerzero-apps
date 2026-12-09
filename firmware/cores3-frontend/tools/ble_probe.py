@@ -156,6 +156,10 @@ def report(arrivals, frames, ble_times, usb_times, disconnects, elapsed):
         b0, b1 = frames[0].get("bat", {}), frames[-1].get("bat", {})
         print("電池 %s%% (%sV) → %s%% (%sV)" % (b0.get("pct"), b0.get("v"), b1.get("pct"), b1.get("v")))
     if usb_times is not None:
+        if usb_times:
+            print("USB: %d 行（seq %d〜%d）" % (len(usb_times), min(usb_times), max(usb_times)))
+        else:
+            print("USB: 0 行")
         common = sorted(set(ble_times) & set(usb_times))
         if common:
             d = [(ble_times[s] - usb_times[s]) * 1000 for s in common]

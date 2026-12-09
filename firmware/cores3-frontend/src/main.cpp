@@ -190,7 +190,8 @@ static uint8_t g_enc_uid[ENC_MAX + 1][4] = {{0}};
 static bool    g_enc_uid_ok[ENC_MAX + 1] = {false};
 static int8_t  g_enc_ident[ENC_MAX + 1]  = {-1};  // ENC_IDENTITY index / -1=unknown
 
-#define FW_VERSION "0.9.1-ble"   // USB を読まれていなくても書き込みで待たない (Serial.setTxTimeoutMs(0))
+#define FW_VERSION "0.9.2-ble"   // USB の送信領域を 4096 バイトに (0.9.1 で USB の行が 255 文字前後で切れた不具合の修正)
+// 0.9.1-ble: USB を読まれていなくても書き込みで待たない (Serial.setTxTimeoutMs(0))
 // 0.9.0-ble: BLE 試作: USB と同じ JSON 行を BLE (NUS) でも通知。各行に通し番号 seq
 // 0.8.0: ノブ押下を 15ms ごとに読み、押下回数 pc を JSON 送出 (短い押下の取りこぼし対策)
 
@@ -1544,9 +1545,14 @@ void setup() {
   g_canvas.print("CoreS3 frontend");
   g_canvas.pushSprite(0, 0);
 
+  // USB の送信領域を 1 行 (約 420 バイト) より十分大きくする。begin() より前に呼ぶこと。
+  // 既定の 256 バイトのまま待ち時間 0 にすると、入りきらない行の残りが捨てられ、USB の行が
+  // 255 文字前後で切れていた (0.9.1-ble の不具合・2026-12-09)。
+  Serial.setTxBufferSize(4096);
   Serial.begin(115200);   // USB CDC
   // USB の相手が読んでいないとき (PC につないだがポートを開いていない等) に書き込みで待たない。
-  // 既定は 1 回 100ms 待つため、送出が約 20 秒に 1 行まで落ちていた (2026-12-09)。読まれない分は捨てる。
+  // 既定は 1 回 100ms 待つため、送出が約 20 秒に 1 行まで落ちていた (2026-12-09)。
+  // 読まれない分は送信領域があふれた時点で捨てる。
   Serial.setTxTimeoutMs(0);
   chain.begin(&Serial2, ENC_BAUD, PORT_C_RX, PORT_C_TX);  // Chain Encoder (Port C)
   Serial.printf("{\"log\":\"imu_init\",\"type\":%d}\n", (int)M5.Imu.getType());  // BMI270 確認
