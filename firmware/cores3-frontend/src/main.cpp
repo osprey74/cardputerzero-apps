@@ -190,7 +190,8 @@ static uint8_t g_enc_uid[ENC_MAX + 1][4] = {{0}};
 static bool    g_enc_uid_ok[ENC_MAX + 1] = {false};
 static int8_t  g_enc_ident[ENC_MAX + 1]  = {-1};  // ENC_IDENTITY index / -1=unknown
 
-#define FW_VERSION "0.9.2-ble"   // USB の送信領域を 4096 バイトに (0.9.1 で USB の行が 255 文字前後で切れた不具合の修正)
+#define FW_VERSION "0.9.3-ble"   // 送信出力を技適の範囲に下げる (BLE 0dBm・Wi-Fi 5dBm)
+// 0.9.2-ble: USB の送信領域を 4096 バイトに (0.9.1 で USB の行が 255 文字前後で切れた不具合の修正)
 // 0.9.1-ble: USB を読まれていなくても書き込みで待たない (Serial.setTxTimeoutMs(0))
 // 0.9.0-ble: BLE 試作: USB と同じ JSON 行を BLE (NUS) でも通知。各行に通し番号 seq
 // 0.8.0: ノブ押下を 15ms ごとに読み、押下回数 pc を JSON 送出 (短い押下の取りこぼし対策)
@@ -200,6 +201,7 @@ static int8_t  g_enc_ident[ENC_MAX + 1]  = {-1};  // ENC_IDENTITY index / -1=unk
 // 1 行が MTU に収まらないことがあるので、行を (MTU-3) バイトずつに分けて通知し、受け側が '\n' までつなぐ。
 // 試作のため暗号化・ペアリングはしない (近くの機器からテレメトリは見える。CoreS3 を操作する経路は無い)。
 static const char* BLE_NAME    = "CZ-FRONT";
+static const int8_t BLE_TX_DBM  = 0;     // 技適の範囲 (bleBegin のコメント参照)
 static const char* NUS_SERVICE = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
 static const char* NUS_TX      = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
 static NimBLEServer*         g_ble_srv = nullptr;
@@ -208,9 +210,45 @@ static volatile uint16_t     g_ble_mtu = 23;      // 交渉後の ATT MTU (既�
 static volatile bool         g_ble_conn = false;
 static uint32_t              g_ble_fail = 0;      // notify に失敗したチャンク数 (試作の記録用)
 static uint32_t              g_seq = 0;           // 送った JSON 行の通し番号 (USB と BLE で同じ値)
+static const esp_power_level_t BLE_TX_LEVEL = ESP_PWR_LVL_N0;   // 0dBm (BLE_TX_DBM と同じ値)
+
+// 広告・スキャン・接続開始・既定の出力を BLE_TX_LEVEL にし、読み直して確かめる。
+static bool bleLimitTx() {
+  static const esp_ble_enhanced_power_type_t kTypes[] = {
+    ESP_BLE_ENHANCED_PWR_TYPE_DEFAULT, ESP_BLE_ENHANCED_PWR_TYPE_ADV,
+    ESP_BLE_ENHANCED_PWR_TYPE_SCAN,    ESP_BLE_ENHANCED_PWR_TYPE_INIT };
+  bool ok = true;
+  int  got[4];
+  for (int i = 0; i < 4; i++)
+    if (esp_ble_tx_power_set_enhanced(kTypes[i], 0, BLE_TX_LEVEL) != ESP_OK) ok = false;
+  // 旧 API でも同じ値を設定する (2 つの API で「既定」の読み値が食い違ったため)
+  const esp_ble_power_type_t kLegacy[] = {
+    ESP_BLE_PWR_TYPE_DEFAULT, ESP_BLE_PWR_TYPE_ADV, ESP_BLE_PWR_TYPE_SCAN };
+  for (auto t : kLegacy)
+    if (esp_ble_tx_power_set(t, BLE_TX_LEVEL) != ESP_OK) ok = false;
+  for (int i = 0; i < 4; i++) {
+    got[i] = (int)esp_ble_tx_power_get_enhanced(kTypes[i], 0);
+    if (got[i] < 0 || got[i] > (int)BLE_TX_LEVEL) ok = false;
+  }
+  Serial.printf("{\"log\":\"ble\",\"ev\":\"txpower\",\"want\":%d,\"def\":%d,\"adv\":%d,"
+                "\"scan\":%d,\"init\":%d,\"legacy_def\":%d,\"ok\":%s}\n",
+                (int)BLE_TX_LEVEL, got[0], got[1], got[2], got[3],
+                (int)esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_DEFAULT), ok ? "true" : "false");
+  return ok;
+}
 
 class BleServerCB : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
+    // 接続ごとの出力を下げて確かめる。下げられなければ切断する (電波を出し続けない)。
+    const uint16_t h = info.getConnHandle();
+    esp_ble_tx_power_set_enhanced(ESP_BLE_ENHANCED_PWR_TYPE_CONN, h, BLE_TX_LEVEL);
+    const int lv = (int)esp_ble_tx_power_get_enhanced(ESP_BLE_ENHANCED_PWR_TYPE_CONN, h);
+    Serial.printf("{\"log\":\"ble\",\"ev\":\"conn_txpower\",\"handle\":%u,\"level\":%d}\n", h, lv);
+    if (lv < 0 || lv > (int)BLE_TX_LEVEL) {
+      Serial.println("{\"log\":\"ble\",\"ev\":\"drop\",\"reason\":\"txpower\"}");
+      s->disconnect(h);
+      return;
+    }
     g_ble_conn = true;
     // 監視タイムアウトを 4 秒に広げる。初期値（受け側 BlueZ の既定）では接続の約 1 秒後に
     // 理由 520（HCI 接続タイムアウト）で切れていた（2026-12-09）。間隔 15〜30ms・レイテンシ 0。
@@ -236,6 +274,16 @@ class BleServerCB : public NimBLEServerCallbacks {
 
 static void bleBegin() {
   NimBLEDevice::init(BLE_NAME);
+  // 技適 (219-239073) の BLE は 1.5mW・上限 +20% (1.8mW)。ESP32-S3 の既定 +9dBm (約 8mW)
+  // は超えるため 0dBm (1.0mW) に下げる。ESP32-S3 は 3dB 刻みで、+3dBm (2.0mW) は上限超え。
+  // 下げられなかったときは電波を出さない (広告を始めない)。
+  // NimBLEDevice::setPower() の後の getPower() が +9dBm のままだったため (2026-12-09)、
+  // Espressif の拡張 API で種類ごとに設定し、種類ごとに読み直して確かめる。
+  // 接続中の出力は接続ごとに BleServerCB::onConnect で設定する。
+  if (!bleLimitTx()) {
+    Serial.println("{\"log\":\"ble\",\"ev\":\"disabled\",\"reason\":\"txpower\"}");
+    return;
+  }
   NimBLEDevice::setMTU(517);
   g_ble_srv = NimBLEDevice::createServer();
   g_ble_srv->setCallbacks(new BleServerCB());
@@ -325,6 +373,18 @@ static constexpr int SEC_GAP = 12;
 // 無ければ Wi-Fi 機能は無効 (g_wifi_configured=false)。
 static WiFiMulti wifiMulti;
 static bool     g_wifi_configured = false;   // setup で登録 AP 数 > 0 なら true
+
+// 技適 (219-239073) の Wi-Fi は 0.5mW/MHz (11b/g)・0.3mW/MHz (11n)、上限 +20%。
+// ESP32-S3 の既定の最大 20dBm (100mW) は超えるため 5dBm (約 3mW) に抑える。
+// Wi-Fi ドライバを起動した後 (WiFi.mode(WIFI_STA) の後) でないと効かないため、
+// スキャン・接続の前に毎回かけ直す。
+static const wifi_power_t WIFI_TX_LIMIT = WIFI_POWER_5dBm;
+// 戻り値: 出力が上限以下だと確かめられたら true (Wi-Fi 停止中も true)。
+static bool wifiLimitTx() {
+  if (WiFi.getMode() == WIFI_OFF) return true;
+  if (WiFi.getTxPower() > WIFI_TX_LIMIT) WiFi.setTxPower(WIFI_TX_LIMIT);
+  return WiFi.getTxPower() <= WIFI_TX_LIMIT;
+}
 enum WifiState { WIFI_OFF_STATE = 0, WIFI_CONNECTING, WIFI_CONNECTED_NO_NTP, WIFI_NTP_OK };
 static int      g_wifi_state = WIFI_OFF_STATE;
 static bool     g_ntp_started = false;
@@ -1461,11 +1521,12 @@ static void logWifiTransition(int from, int to) {
       snprintf(ts, sizeof(ts), "%04d-%02d-%02d %02d:%02d:%02d",
                t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
     Serial.printf("{\"log\":\"wifi\",\"state\":%d,\"ssid\":\"%s\",\"rssi\":%d,"
-                  "\"ip\":\"%s\",\"ntp_time\":\"%s\"}\n",
+                  "\"ip\":\"%s\",\"ntp_time\":\"%s\",\"txpower_q\":%d}\n",
                   to, WiFi.SSID().c_str(), WiFi.RSSI(),
-                  WiFi.localIP().toString().c_str(), ts);
+                  WiFi.localIP().toString().c_str(), ts, (int)WiFi.getTxPower());
   } else {
-    Serial.printf("{\"log\":\"wifi\",\"state\":%d}\n", to);
+    Serial.printf("{\"log\":\"wifi\",\"state\":%d,\"txpower_q\":%d}\n", to,
+                  WiFi.getMode() == WIFI_OFF ? -1 : (int)WiFi.getTxPower());
   }
 }
 
@@ -1490,13 +1551,20 @@ static void netTask(void *) {
     }
     if (radio_was_off) {                 // TIMER ページを離れた → STA 再開
       radio_was_off = false;
-      if (g_wifi_configured) WiFi.mode(WIFI_STA);
+      if (g_wifi_configured) { WiFi.mode(WIFI_STA); wifiLimitTx(); }
       Serial.println("{\"log\":\"radio\",\"iface\":\"wifi\",\"state\":\"on\"}");
     }
 
     if (!g_wifi_configured) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
 
     const int prev_state = g_wifi_state;
+    // 接続の前後で出力が戻っていないか毎回確かめる。下げられないときは送信しない。
+    if (!wifiLimitTx()) {
+      if (WiFi.status() == WL_CONNECTED) WiFi.disconnect(false, false);
+      Serial.println("{\"log\":\"wifi\",\"ev\":\"txpower_hold\"}");
+      vTaskDelay(pdMS_TO_TICKS(1000));
+      continue;
+    }
     if (WiFi.status() == WL_CONNECTED) {
       if (!g_ntp_started) {
         configTzTime("JST-9", "ntp.nict.jp", "pool.ntp.org");  // JST (UTC+9)
@@ -1595,8 +1663,9 @@ void setup() {
 #ifdef BLE_POC_NO_WIFI
   g_wifi_configured = false;   // BLE 試作の切り分け用: Wi-Fi を使わない (2026-12-09)
 #endif
-  if (g_wifi_configured) WiFi.mode(WIFI_STA);
-  Serial.printf("{\"log\":\"wifi_cfg\",\"ap_count\":%d}\n", aps);
+  if (g_wifi_configured) { WiFi.mode(WIFI_STA); wifiLimitTx(); }
+  Serial.printf("{\"log\":\"wifi_cfg\",\"ap_count\":%d,\"txpower_q\":%d}\n", aps,
+                g_wifi_configured ? (int)WiFi.getTxPower() : -1);
 
   // ネットワーク処理は core 0 のバックグラウンドタスクへ (メインループを止めない)。
   // HTTPS/TLS でスタックを使うため余裕を持って 20KB 確保。

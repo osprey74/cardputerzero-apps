@@ -134,6 +134,7 @@
 | 2026-12-07 | **App10 に既知局リストからの選局と局名表示を追加（0.4.0）**。画面 3 LIST に、uConsole 版 BCL ログと同じ `bcl_log/data/bcl_stations.yaml`（.deb に同梱・PyYAML は工場出荷のイメージにある）を周波数の順に 1 周波数 1 行で並べる。選ぶと 1800kHz 未満は MW、それ以上は SW に切り替えて周波数を合わせ（ゲインはそのバンドの既定）、RX に戻る。RX と SCOPE には、合わせた周波数がリストにあれば局名を出す（AM のみ・同じ周波数の複数局は「 / 」でつなぐ）。操作は Tab で RX→SCOPE→LIST、LIST では ↑↓ 選択・←→ ページ・Enter 決定。Chain Encoder は LIST で赤を回す＝選択・青を回す＝ページ・赤を押す＝決定（総司の承認による）。0.4.1: 実機の試用を受けて、LIST で `Esc` を押すと選局せずに開く前の画面へ戻り、1 局ずつの移動（↑↓・赤の回転）は端で反対側へ回るようにした（ページ送りは端で止める・総司の判断） |
 | 2026-12-09 | **依存の方針を変更し、CoreS3 との BLE 通信の試作を開始**。総司様の判断で「工場出荷イメージにあるものだけ」の方針を解除し、実績のあるライブラリなら採用してよいとした（§2.7.6）。CardputerZero と CoreS3 を USB の代わりに BLE でつなぐ試作に着手: CoreS3 に NimBLE-Arduino で読み出し専用の送り口（Nordic UART Service・USB と同じ JSON 行を分けて通知）を足し、CardputerZero は `python3-bleak` で受ける。USB と BLE を同時に受けて、遅れ・途切れ・Wi-Fi との干渉・距離・CoreS3 のバッテリの持ちを測ってから、`cores3_bridge` に正式に組み込むか決める。実機確認: CardputerZero に `hci0`・`bluez` 5.82 があり、`python3-bleak` の導入の試算で増えるのは `python3-bleak`・`python3-dbus-fast` の 2 つだけ（カメラ関連は巻き込まれない） |
 | 2026-12-09 | **CoreS3 の BLE 試作: 切断の原因は CardputerZero の Wi-Fi 省電力と判明し、省電力を常時オフにした**。CoreS3 FW 0.9.0-ble（NimBLE-Arduino 2.5.2・名前 `CZ-FRONT`・NUS の TX 通知だけ・各行に `seq`）と受信スクリプト [`firmware/cores3-frontend/tools/ble_probe.py`](firmware/cores3-frontend/tools/ble_probe.py)（bleak）で測定。接続はできるが約 1 秒で理由 520（HCI 接続タイムアウト）で切れ続けた。監視時間は BlueZ 側の 0.42 秒で、CoreS3 からの変更要求（4 秒）は受け入れられなかった。CoreS3 の Wi-Fi を止めても変わらず、CardputerZero の Wi-Fi を止める（内蔵の有線 LAN で SSH）と安定したため、**CardputerZero の無線チップ（BCM43439・Wi-Fi と Bluetooth でアンテナ共用）の共存が原因**と切り分けた。さらに **Wi-Fi の省電力を切ると、Wi-Fi をつけたまま（SSH も Wi-Fi 経由）60 秒で切断 0・抜け 0・行の間隔最大 485ms** になった。ただし Wi-Fi に約 3.7MB/秒の転送を流している間は 6 回切れた（そのつど自動で再接続・抜け 25 行）。総司の判断で省電力オフを永続化（`/etc/NetworkManager/conf.d/99-wifi-powersave-off.conf` に `wifi.powersave = 2`） |
+| 2026-12-09 | **CoreS3 の送信出力が技適の範囲を超えていたため、FW 0.9.3-ble で下げた**。ESP32-S3 の既定は BLE +9dBm（約 8mW）・Wi-Fi 最大 20dBm で、0.9.2-ble までは出力を指定していなかった。認証（219-239073）は BLE 1.5mW・Wi-Fi 0.5／0.3mW/MHz で、無線設備規則第14条の許容偏差（2.4GHz 帯の小電力データ通信は上限 +20%・下限の定めなし）を超える。BLE を 0dBm・Wi-Fi を 5dBm にし、下げられないときは送信しない。§1.6 の「標準のファームウェア設定で使う限り認証内」を改めた。 |
 
 ---
 
@@ -502,7 +503,11 @@ CardputerZero（Raspberry Pi CM0 = Linux 機）と **M5Stack CoreS3（ESP32-S3 �
 | Wi-Fi | 2412〜2472MHz G1D・D1D 0.0005W／D1D 0.0003W、2422〜2462MHz D1D 0.0003W（試験成績書: 11b・11g 0.5mW/MHz、11n HT20・HT40 0.3mW/MHz） |
 | 認証アンテナ | 内蔵メタルアンテナ（申請利得 2.46dBi） |
 
-- 本プロジェクトの第一推奨経路は **USB CDC（有線）**のため、CoreS3 の無線は使わなくても成立する。Wi-Fi 連携（経路 A）や BLE を使う場合も、内蔵アンテナのまま標準のファームウェア設定で使う限り認証内
+- 本プロジェクトの第一推奨経路は **USB CDC（有線）**のため、CoreS3 の無線は使わなくても成立する
+- ⚠️ **2026-12-09 訂正: 「標準のファームウェア設定で使う限り認証内」は誤り**。ESP32-S3 の既定の送信出力は BLE +9dBm（約 8mW・Espressif の資料で "Default : `ESP_PWR_LVL_P9` +9 dBm"）、Wi-Fi は最大 20dBm（手元の sdkconfig `CONFIG_ESP_PHY_MAX_WIFI_TX_POWER=20`）で、どちらも認証の値を超える。試験では、メーカーのソフト（EspRFTestTool v2.8）で出力を絞って測っている（BLE の測定値は 0.16〜0.59dBm）
+  - 許容偏差は無線設備規則第14条の表の八の項（三）「二、四〇〇ＭＨｚ以上二、四八三・五ＭＨｚ以下の周波数の電波を使用する小電力データ通信システムの無線局の送信設備」で、**上限 20%・下限の定めなし**（e-Gov の API で 2026-12-09 に確認）。上限は BLE で 1.8mW。試験成績書にある「+20%／−80%」の下限は、現在の条文には当てはまらない
+  - 自作の FW で無線を使うときは、**送信出力を必ず指定する**。cores3-frontend は 0.9.3-ble から BLE 0dBm（1.0mW。ESP32-S3 は 3dB 刻みで、+3dBm＝2.0mW は上限超え）、Wi-Fi 5dBm（約 3mW。20MHz 幅で約 0.16mW/MHz。帯域内の山の部分はこれより高いので推定）とし、下げられないときは送信しない
+  - 0.9.2-ble 以前の cores3-frontend も Wi-Fi（NTP・天気の取得）の出力を指定していなかった。cores3-level・cores3-timer は無線を使っていない（ソースに Wi-Fi・BLE の呼び出しが無い）
 - 試験成績書（AiT AIT23012901 系）はローカル `docs/Cap技適資料/CoreS3/` に保管（非コミット）
 
 #### CoreS3 ポート割当（公式確定 2026-06-19）
@@ -4823,6 +4828,9 @@ CoreS3 を USB の代わりに BLE でつなぐ試作。CoreS3 は FW 0.9.0-ble�
 - [x] **[BLE]** ⚠️ CoreS3 が **PC の USB につながっていて誰も読んでいない**とき、送出が約 20 秒に 1 行まで落ちた（`seq` もほぼ進まない・2 回再現）。→ 2026-12-09 FW 0.9.1-ble で修正。原因は ESP32-S3 の USB 出力（HWCDC）が、読まれないと 1 回の書き込みごとに既定で 100ms 待つこと。`Serial.setTxTimeoutMs(0)` で待たないようにした。確認（各 45 秒・BLE は SSH を Wi-Fi に通した状態）: PC につないで読まない＝208 行・抜け 0・間隔最大 583ms／PC で読む＝219 行・抜け 0・435ms／**USB を外してバッテリ動作＝217 行・抜け 0・341ms**。どの状態でも接続の最初に数回「サービスの探索中に切断」が起き、自動で接続し直してから安定する
 - [x] **[BLE]** ⚠️ **0.9.1-ble の修正で USB の行が 255 文字前後で切れる不具合を入れてしまった**（2026-12-09 発見・`setTxTimeoutMs(0)` のため、既定 256 バイトの送信領域に入りきらない残りが捨てられる。1 行は約 420 バイト）。USB で CoreS3 を読むアプリ（App10・App15・App16）にも影響する。0.9.2-ble で送信領域を 4096 バイトに広げて修正。PC で 25 秒 134 行・CardputerZero で 22 行がすべて JSON として読めることを確認（1 行 267〜422 文字）
 - [x] **[BLE]** 遅れの測定（CoreS3 を CardputerZero に USB でもつなぎ、同じ `seq` の到着時刻の差を見る・`ble_probe.py --usb auto`）。→ 2026-12-09（0.9.2-ble・各 60 秒・2 回）: **BLE は USB より中央値 119〜122ms・9 割 300〜335ms・最大 463〜531ms 遅れる**（ノブ操作の遅れの目安）。⚠️ **CoreS3 を CardputerZero の USB につないでいる間は BLE が不安定**（60 秒で切断 11〜16 回・抜け 107〜112 行。USB を読まなくても 45 秒で切断 7 回）。PC の USB につないだときやバッテリ動作では安定していたので、CardputerZero の USB につながっていること自体が影響していると考えられる（原因は未確認）。BLE で使うときは USB を外すので実害は小さい
+- [x] **[BLE]** ⚠️ **0.9.2-ble までは送信出力が技適の範囲を超えていた**（BLE は既定の +9dBm・Wi-Fi は最大 20dBm のまま。詳細は §1.6「CoreS3 の技適」）。2026-12-09 に気付いて CoreS3 を止め、0.9.3-ble で BLE 0dBm・Wi-Fi 5dBm に下げた。上の表と遅れの測定は、範囲を超えた出力で測った値
+  - 0.9.3-ble の確認（2026-12-09・CoreS3 の起動ログ）: BLE の既定・広告・スキャン・接続開始・接続中はすべて出力の段階 8（0dBm）、Wi-Fi は接続前も接続後も `txpower_q` 20（5dBm）。⚠️ NimBLE の `setPower()` だけでは、読み直した「既定」が +9dBm のままだった。Espressif の拡張 API（`esp_ble_tx_power_set_enhanced`）と旧 API（`esp_ble_tx_power_set`）の両方で設定すると揃った（理由は不明）。接続ごとの出力は接続時に設定して読み直し、下げられなければ切断する。PC の USB につないだまま CardputerZero で 34 秒受信: 148 行・抜け 0・間隔最大 486ms
+- [ ] **[BLE]** 0.9.3-ble で、出力を下げても BLE がつながるか・届く距離を測り直す（2m で切断 20〜36 回と不安定だった件も含めて）
 - [ ] **[BLE]** CoreS3 のバッテリの持ち（USB を外して `ble_probe.py --csv` で残量を記録）
 - [ ] **[BLE]** 結果を見て `cores3_bridge` に BLE の受信口（自動再接続・USB との切替）を正式に組み込むか決める
 
