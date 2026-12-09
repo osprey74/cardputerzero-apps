@@ -4805,6 +4805,8 @@ KS Update #16 の OTA（Settings > System > Software）は、カメラドライ�
 
 CoreS3 を USB の代わりに BLE でつなぐ試作。CoreS3 は FW 0.9.0-ble（USB の出力はそのまま・同じ JSON 行を NUS の TX で通知・各行に通し番号 `seq` と `ble` の状態）、CardputerZero は `python3-bleak` 0.22.3 で受ける（[`firmware/cores3-frontend/tools/ble_probe.py`](firmware/cores3-frontend/tools/ble_probe.py)）。
 
+**方針（2026-12-09 総司様決定）: 屋外での利用が多いため、CoreS3 との無線は Wi-Fi より BLE を優先する**（Wi-Fi はアクセスポイントが要る。自宅での Wi-Fi 経路は将来の選択肢として残す）。
+
 | 条件（CoreS3 は Wi-Fi を止めた診断版） | 切断 | 抜け | 行の間隔の最大 |
 |---|---|---|---|
 | CardputerZero の Wi-Fi あり・省電力あり・SSH は Wi-Fi 経由 | 30 秒で 10 回 | 多数 | 11〜13 秒 |
@@ -4818,7 +4820,7 @@ CoreS3 を USB の代わりに BLE でつなぐ試作。CoreS3 は FW 0.9.0-ble�
 - [ ] **[BLE]** Wi-Fi に大きな転送を流している間の切断への対策を決める（CardputerZero 側の監視時間を `/etc/bluetooth/main.conf` の `[LE]` で広げる案・受け入れる案）
 - [ ] **[BLE]** 次に CardputerZero を再起動したとき、`/usr/sbin/iw dev wlan0 get power_save` が `off` になっていることを確かめる（設定ファイルは NetworkManager の `--print-config` で読み込みを確認済み）
 - [x] **[BLE]** CoreS3 を Wi-Fi ありの試作版に戻して確かめ直す。→ 2026-12-09 戻した（Wi-Fi・NTP・天気も動作）。PC が USB を読んでいる間は BLE も正常（50 秒で 213 行・抜け 0・行の間隔最大 533ms）
-- [ ] **[BLE]** ⚠️ CoreS3 が **PC の USB につながっていて誰も読んでいない**とき、送出が約 20 秒に 1 行まで落ちる（`seq` もほぼ進まない・2 回再現）。USB への書き込みで待たされていると推測（未確認）。対策案: `Serial.setTxTimeoutMs(0)` で書き込みを待たないようにする。USB を外してバッテリで動かす本来の使い方で起きるかも確かめる
+- [x] **[BLE]** ⚠️ CoreS3 が **PC の USB につながっていて誰も読んでいない**とき、送出が約 20 秒に 1 行まで落ちた（`seq` もほぼ進まない・2 回再現）。→ 2026-12-09 FW 0.9.1-ble で修正。原因は ESP32-S3 の USB 出力（HWCDC）が、読まれないと 1 回の書き込みごとに既定で 100ms 待つこと。`Serial.setTxTimeoutMs(0)` で待たないようにした。確認（各 45 秒・BLE は SSH を Wi-Fi に通した状態）: PC につないで読まない＝208 行・抜け 0・間隔最大 583ms／PC で読む＝219 行・抜け 0・435ms／**USB を外してバッテリ動作＝217 行・抜け 0・341ms**。どの状態でも接続の最初に数回「サービスの探索中に切断」が起き、自動で接続し直してから安定する
 - [ ] **[BLE]** 遅れの測定（CoreS3 を CardputerZero に USB でもつなぎ、同じ `seq` の到着時刻の差を見る・`ble_probe.py --usb auto`）
 - [ ] **[BLE]** CoreS3 のバッテリの持ち（USB を外して `ble_probe.py --csv` で残量を記録）
 - [ ] **[BLE]** 結果を見て `cores3_bridge` に BLE の受信口（自動再接続・USB との切替）を正式に組み込むか決める
