@@ -136,6 +136,8 @@
 | 2026-12-09 | **CoreS3 の BLE 試作: 切断の原因は CardputerZero の Wi-Fi 省電力と判明し、省電力を常時オフにした**。CoreS3 FW 0.9.0-ble（NimBLE-Arduino 2.5.2・名前 `CZ-FRONT`・NUS の TX 通知だけ・各行に `seq`）と受信スクリプト [`firmware/cores3-frontend/tools/ble_probe.py`](firmware/cores3-frontend/tools/ble_probe.py)（bleak）で測定。接続はできるが約 1 秒で理由 520（HCI 接続タイムアウト）で切れ続けた。監視時間は BlueZ 側の 0.42 秒で、CoreS3 からの変更要求（4 秒）は受け入れられなかった。CoreS3 の Wi-Fi を止めても変わらず、CardputerZero の Wi-Fi を止める（内蔵の有線 LAN で SSH）と安定したため、**CardputerZero の無線チップ（BCM43439・Wi-Fi と Bluetooth でアンテナ共用）の共存が原因**と切り分けた。さらに **Wi-Fi の省電力を切ると、Wi-Fi をつけたまま（SSH も Wi-Fi 経由）60 秒で切断 0・抜け 0・行の間隔最大 485ms** になった。ただし Wi-Fi に約 3.7MB/秒の転送を流している間は 6 回切れた（そのつど自動で再接続・抜け 25 行）。総司の判断で省電力オフを永続化（`/etc/NetworkManager/conf.d/99-wifi-powersave-off.conf` に `wifi.powersave = 2`） |
 | 2026-12-09 | **CoreS3 の送信出力が技適の範囲を超えていたため、FW 0.9.3-ble で下げた**。ESP32-S3 の既定は BLE +9dBm（約 8mW）・Wi-Fi 最大 20dBm で、0.9.2-ble までは出力を指定していなかった。認証（219-239073）は BLE 1.5mW・Wi-Fi 0.5／0.3mW/MHz で、無線設備規則第14条の許容偏差（2.4GHz 帯の小電力データ通信は上限 +20%・下限の定めなし）を超える。BLE を 0dBm・Wi-Fi を 5dBm にし、下げられないときは送信しない。§1.6 の「標準のファームウェア設定で使う限り認証内」を改めた。 |
 | 2026-12-09 | **CoreS3 の BLE を 0.9.3-ble（0dBm）で屋外に近い条件と電池の持ちを確かめた**（§9.1）。CardputerZero の Wi-Fi を切り CoreS3 をバッテリ動作にした 2 回の試験は抜け 0。電池は 2 時間で 97%→33%、満充電からの連続動作は 2 時間半前後と見積もった（推定）。その間の BLE の途中の切断は 1 回（自動で再接続）。電池の持ちを延ばす対策は不要とした（長く使うときはモバイルバッテリーをつなぐ・総司の判断） |
+| 2026-12-12 | **C6L の 2.4GHz 側を照合し、標準のファームウェア（Meshtastic）では BLE の出力の指定が認証値を超えると確認**。認証（211-250603・第2条第19号）は BLE 2mW・Wi-Fi 1〜4mW/MHz で、試験はメーカーのソフトで出力を絞って測っている。Meshtastic（2.7.15・2.7.26）は BLE に +9dBm（約 8mW）を指定しており、Wi-Fi は出力の指定が見当たらない（超過は推定）。手元の C6L は Meshtastic の間 BLE 有効・Wi-Fi 無効だった。現在の Nostos ビーコンは 2.4GHz を使っておらず、追加の対応は不要（§1.3）。 |
+| 2026-12-12 | **PaperMono の 2.4GHz 側も照合し、手元の自作ファームウェアは認証の範囲内の見込みと確認**。認証（211-260514・第2条第19号）は BLE 1M 2mW・2M 1.5mW、Wi-Fi 0.5〜4.8mW/MHz で、試験はメーカーのソフトで出力を絞って測っている。自作ファームウェアで 2.4GHz を使うのは Wi-Fi のみの 1 本で、Rust の esp-radio の既定（5dBm）により認証の値を下回る見込み（計算上・電波は測っていない）。Nostos のファームウェアは 2.4GHz を使っていない。出荷時のファームウェアの出力は未確認（§3 App02「周波数・電波法注意事項」）。 |
 
 ---
 
@@ -301,6 +303,13 @@ Cap CC1101 の実機ラベルに機種別のピン表があり、Cap-Bus のヘ�
   - **第2条第8号（LoRa）**: F1D 922〜923.4MHz（200kHz 間隔 8 波）1.5〜5.0mW。試験成績書（ATC 2504U29565E-RF）の条件は **Cap LoRa-1262 と同一**＝LoRa 125kHz/5mW・500kHz/1.5mW、1 回 0.4 秒未満・1 時間合計 720 秒未満、キャリアセンス必須、アンテナ申請利得 1.67dBi
   - **第2条第19号（2.4GHz）**: BLE 2402〜2480MHz 2mW／Wi-Fi 2412〜2472MHz（11b 4mW/MHz・11g/n20/ax20 2mW/MHz）・2422〜2462MHz（n40 1mW/MHz）。アンテナ申請利得 2.77dBi
   - 🔴 **2026-09-05 に設定した「JP/13dBm/LongFast」（バックアップ上は txPower 13・帯域幅 250kHz・SF11）は、出力（20mW＞5mW）と帯域幅（250kHz は試験対象外）の両方で認証条件の外**だった。**現在の C6L は Nostos の自作ビーコン（923.0MHz・125kHz・+6dBm・キャリアセンス）に書き換え済みで認証条件内**（2026-11-17 総司確認）。Meshtastic ファーム＋旧設定には戻さない（§3 App02「周波数・電波法注意事項」）
+  - ⚠️ **2.4GHz 側も、標準のファームウェア（Meshtastic）では BLE の出力の指定が認証値を超える（2026-12-12 確認）**。CoreS3（§1.6）と同じ構図
+    - 試験の条件: 試験成績書では、メーカーのソフト（EspRFTestTool v3.6）で出力を絞って測っている。BLE（2504U29565E-RF-07A）は power level 9 で実測 −0.85〜−2.02dBm（0.63〜0.82mW）。Wi-Fi（同 07B）は power level 24 で、11b 3.4〜4.0mW/MHz・11g 1.3〜1.4mW/MHz・n20 0.86〜1.06mW/MHz・n40 0.32〜0.45mW/MHz・ax20 0.65〜0.75mW/MHz
+    - BLE: Meshtastic は `src/nimble/NimbleBluetooth.cpp` で `NimBLEDevice::setPower(ESP_PWR_LVL_P9)`（+9dBm・約 8mW）を指定している（出荷時の 2.7.15 と更新後の 2.7.26 の両方のタグで確認・C6L 用のビルド定義は BLE 有効）。認証の 2mW に許容偏差の上限 +20% を足した 2.4mW（約 3.8dBm）の約 4 倍。指定値であり実際の出力は測っていない。この版の NimBLE は引数を dBm で受け取るため、設定が +9dBm ちょうどかは未確認（どの解釈でも上限は超える）
+    - Wi-Fi: Meshtastic に出力の指定は見当たらず（既定ブランチの検索で見た範囲）、ESP32-C6 の既定（最大 20dBm 前後）のままと見られる。帯域幅で割ると 11g で約 6mW/MHz となり、認証値を超える見込み（推定）
+    - 手元の C6L: Meshtastic で動かしていた間（2026-09-03 から Nostos のビーコンへ書き換えるまで）は `bluetooth.enabled: true` で、BLE は超過した指定で送信していたことになる。Wi-Fi を有効にする設定はバックアップに無く、送信していなかったと見られる
+    - 現在: Nostos の自作ビーコン（`firmware/c6l-beacon/src/main.cpp`）は Wi-Fi・BLE のライブラリを読み込んでおらず、2.4GHz は使っていない（ソースからの判断・電波は測っていない）。追加の対応は不要
+    - 今後 C6L で BLE や Wi-Fi を使う FW を書くときは、**送信出力を必ず指定する**（BLE は 0dBm が無難。+3dBm＝2.0mW は認証値ちょうどで余裕が無い）
 
 #### 関連デバイス（入力デバイス拡張）
 
@@ -1428,6 +1437,11 @@ Cap LoRa-1262 は工事設計認証 **211-251216** を取得済み。送信は�
 - **3 機種すべてが送信できる共通の帯域幅は 500kHz のみ**。125kHz で送信できるのは Cap LoRa-1262 と C6L の 2 機種
 - 受信は帯域幅を問わず制約がないため、「C6L が 125kHz で送信 → PaperMono・CardputerZero が受信」という片方向構成は成立する
 - PaperMono の DB 記載は 7mW だが、内蔵アンテナの利得が低く、試験成績書上の EIRP は約 0.5dBm（約 1.1mW）
+- ⚠️ **PaperMono の 2.4GHz 側（2026-12-12 確認）**: 認証（第2条第19号）は BLE 1M 2mW・2M 1.5mW、Wi-Fi 11b 4.8mW/MHz・11g 1.5mW/MHz・n20 1.0mW/MHz・n40 0.5mW/MHz（アンテナ申請利得 0.84dBi）。C6L・CoreS3 と同じく、試験はメーカーのソフトで出力を絞って測っている（BLE＝2604T59816E-RF-07A・RFTester の power level 10・実測 1M 1.60〜2.05mW／2M 1.25〜1.67mW。Wi-Fi＝同 07B・EspRFTestTool の power level 20・実測 11b 4.49〜4.80mW/MHz・11g 1.42〜1.47mW/MHz・n20 0.96〜1.02mW/MHz・n40 0.54〜0.57mW/MHz）
+  - 手元の自作ファームウェア: Nostos（`firmware/nostos-fw`）は 2.4GHz を使っていない（LoRa は受信のみ）。2.4GHz を使うのは Wi-Fi のみの 1 本（BLE は組み込んでいない）で、出力は自分では指定せず、Rust の `esp-radio`（esp-hal v1.2.0）が初期化時に設定する既定 `esp_wifi_set_max_tx_power(20)`（0.25dBm 刻みで 5dBm・約 3.2mW）のまま。帯域幅で割ると 11g・n20 で約 0.19mW/MHz、11b で約 0.3mW/MHz となり、認証の値を下回る見込み（計算上・電波は測っていない。帯域内の山の部分はこれより高い）
+  - ライブラリの既定に頼っているため、`esp-radio` の版を上げるときは既定値を確かめるか、`set_max_tx_power` で明示する
+  - 出荷時のファームウェアは、無線を使うか・出力がいくつかを確認できていない
+  - PaperMono で BLE を使う FW を書くときは、**送信出力を必ず指定する**（ESP32-S3 の既定は +9dBm で、認証の 2mW を超える。§1.6「CoreS3 の技適」と同じ）
 - **姉妹リポジトリ Nostos の `docs/COMPLIANCE.md`（2026-09-10）に、ARIB STD-T108 の整理と C6L ビーコンの送信ガードレール（923.0MHz・125kHz・+6dBm・毎送信前の RSSI キャリアセンス −80dBm・送信 0.4 秒未満）が先行して定義・実機検証済み**。CardputerZero 側で送信を実装する際はこれを踏襲する。Meshtastic の JP LongFast は中心 923.375MHz・250kHz 幅で、帯域幅が試験対象外、中心も Channel List の 8 波に一致しない（2026-11-17 訂正：従来の「占有上端が約 923.5MHz で認証帯域を外れる」という理由付けは、922.0〜923.4MHz が中心周波数の範囲であるため当たらない。Nostos `docs/COMPLIANCE.md` と note 記事の同じ記述も要見直し）
 
 ##### C6L の旧 Meshtastic 設定は認証条件の外だった（2026-11-17 判明・現在は解消済み）
