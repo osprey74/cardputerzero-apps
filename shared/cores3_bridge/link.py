@@ -7,6 +7,9 @@ TX 通知・名前 ``CZ-FRONT``）の両方に送る。ここでは 1 本のス�
     for ts, frame in link.drain():      # 前回から届いた (time.time(), Frame)
         ...
     link.status()   # {"state", "transport", "detail", "error", "frames"}
+    link.send("avg 64")                 # CoreS3 への 1 行の指示（FW 0.10.0〜。つながっていなければ False）
+    for log in link.drain_logs():       # {"log": ...} の行（指示の結果・突入電流の波形など）
+        ...
     link.close()
 
 mode:
@@ -32,11 +35,13 @@ import time
 from collections import deque
 from typing import Optional
 
-from .models import Frame
+from .models import Frame, LogLine
 from .parse import parse_line
 
 BLE_NAME = "CZ-FRONT"
 NUS_TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+NUS_RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"      # CoreS3 への指示（FW 0.10.0〜）
+LOG_KINDS = ("cap", "cmd")                           # 取っておく {"log": ...} の種類（ほかは配線確認用で捨てる）
 MODES = ("auto", "usb", "ble")
 
 
@@ -101,6 +106,9 @@ class CoreS3Link:
         self.frame_timeout, self.ble_name, self.scan_timeout = frame_timeout, ble_name, scan_timeout
         self._lock = threading.Lock()
         self._q: deque = deque(maxlen=600)
+        self._logs: deque = deque(maxlen=200)
+        self._usb = None                    # 開いているシリアル（指示の送信用）
+        self._ble = None                    # (イベントループ, BleakClient)
         self._state, self._transport = "off", None
         self._detail, self._error = "", None
         self._frames = 0
@@ -122,10 +130,33 @@ class CoreS3Link:
             self._q.clear()
         return out
 
+    def drain_logs(self) -> list:
+        with self._lock:
+            out = list(self._logs)
+            self._logs.clear()
+        return out
+
     def status(self) -> dict:
         with self._lock:
             return {"state": self._state, "transport": self._transport, "detail": self._detail,
                     "error": self._error, "frames": self._frames}
+
+    def send(self, cmd: str) -> bool:
+        """CoreS3 へ 1 行の指示を送る。今つながっている経路へ出せたら True（届いたかは見ていない）。"""
+        data = (cmd.strip() + "\n").encode("ascii", "ignore")
+        with self._lock:
+            usb, ble = self._usb, self._ble
+        try:
+            if usb is not None:
+                usb.write(data)
+                return True
+            if ble is not None:
+                loop, client = ble
+                asyncio.run_coroutine_threadsafe(client.write_gatt_char(NUS_RX, data, response=False), loop)
+                return True
+        except Exception:  # noqa: BLE001  切断の直後など。次のフレームで状態が変わる
+            pass
+        return False
 
     def close(self) -> None:
         self._stop.set()
@@ -150,6 +181,17 @@ class CoreS3Link:
             self._frames += 1
             self._last_rx = time.monotonic()
             self._state, self._error = "ok", None
+
+    def _take(self, line: str) -> bool:
+        """受けた 1 行を取り込む。フレームなら True。"""
+        item = parse_line(line) if line else None
+        if isinstance(item, Frame):
+            self._push(item)
+            return True
+        if isinstance(item, LogLine) and item.kind in LOG_KINDS:
+            with self._lock:
+                self._logs.append(item)
+        return False
 
     def _usb_port(self) -> Optional[str]:
         if self.mode == "ble":
@@ -190,17 +232,21 @@ class CoreS3Link:
         self._set("wait", detail=port, transport="usb")
         try:
             with CoreS3Reader(port=port) as rd:
+                with self._lock:
+                    self._usb = rd._s
                 quiet_since = time.monotonic()
-                while not self._stop.is_set():
-                    fr = rd.read_frame(timeout=1.0)
-                    if fr is None:
-                        if time.monotonic() - quiet_since >= self.frame_timeout:
-                            self._set("error", "CoreS3 からデータが来ない")
-                        continue
-                    quiet_since = time.monotonic()
-                    self._push(fr)
+                for raw in rd._raw_lines():           # 読めなかったとき（0.3 秒）は空行が来る
+                    if self._stop.is_set():
+                        break
+                    if self._take(raw):
+                        quiet_since = time.monotonic()
+                    elif time.monotonic() - quiet_since >= self.frame_timeout:
+                        self._set("error", "CoreS3 からデータが来ない")
         except Exception as ex:  # noqa: BLE001  SerialException・OSError（抜かれた）
             self._set("wait", f"{port}: {ex}")
+        finally:
+            with self._lock:
+                self._usb = None
 
     async def _run_ble(self, watch_usb: bool) -> None:
         """BLE で受ける。止められたとき、または（watch_usb なら）USB が現れたときに戻る。"""
@@ -213,9 +259,7 @@ class CoreS3Link:
 
         def on_notify(_char, data: bytearray) -> None:
             for line in asm.feed(bytes(data)):
-                fr = parse_line(line)
-                if isinstance(fr, Frame):
-                    self._push(fr)
+                self._take(line)
 
         while not leave():
             self._set("wait", detail=f"{self.ble_name} を探している", transport="ble")
@@ -228,12 +272,18 @@ class CoreS3Link:
                 async with BleakClient(dev) as client:
                     await client.start_notify(NUS_TX, on_notify)
                     self._set("wait", detail=f"{self.ble_name} {dev.address}")
+                    with self._lock:
+                        self._ble = (asyncio.get_running_loop(), client)
                     t_conn = time.monotonic()
-                    while client.is_connected and not leave():
-                        await asyncio.sleep(0.2)
-                        last = max(self._last_rx, t_conn)
-                        if time.monotonic() - last >= self.frame_timeout:
-                            self._set("error", "CoreS3 からデータが来ない")
+                    try:
+                        while client.is_connected and not leave():
+                            await asyncio.sleep(0.2)
+                            last = max(self._last_rx, t_conn)
+                            if time.monotonic() - last >= self.frame_timeout:
+                                self._set("error", "CoreS3 からデータが来ない")
+                    finally:
+                        with self._lock:
+                            self._ble = None
                 if not leave():
                     self._set("wait", "BLE が切れた（つなぎ直す）")
             except Exception as ex:  # noqa: BLE001  BleakError・接続中の切断・アダプタ無し

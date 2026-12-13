@@ -45,6 +45,9 @@ link = CoreS3Link(mode="auto").start()     # auto / usb / ble
 for ts, frame in link.drain():             # 前回から届いた (time.time(), Frame)
     ...
 link.status()   # {"state", "transport", "detail", "error", "frames"}
+link.send("avg 64")                        # CoreS3 への 1 行の指示（FW 0.10.0〜）
+for log in link.drain_logs():              # 指示の結果・突入電流の波形の行（LogLine）
+    cap = asm.feed(log)                    # asm = CaptureAssembler()。そろうと Capture を返す
 link.close()    # BLE は切断してから終える
 ```
 
@@ -88,6 +91,7 @@ python -m shared.cores3_bridge.cli --port /dev/ttyACM0
 ```sh
 python shared/cores3_bridge/tests/test_parse.py     # pytest 無しでも走る簡易ランナー
 python shared/cores3_bridge/tests/test_link.py      # 経路の選び方・BLE の行の組み立て
+python shared/cores3_bridge/tests/test_capture.py   # 突入電流の波形の組み立て・FW 0.10.0 で増えた項目
 # または
 python -m pytest shared/cores3_bridge/tests
 ```

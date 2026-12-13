@@ -84,7 +84,15 @@ static constexpr uint8_t INA_REG_DIE_ID = 0xFF;  // 期待値 0x2260
 //   10A: 0.00512/(0.00032 ×0.005) = 3200
 //   1A : 0.00512/(0.000032×0.08 ) = 2000
 // 種別を切り替えたら CAL レジスタも書き直すこと (ina226ApplyCal)。
-static constexpr uint16_t INA226_CONFIG = 0x4527;  // 連続(shunt+bus)/平均16/変換1.1ms
+// Config = 0x4000 | AVG<<9 | VBUSCT<<6 | VSHCT<<3 | MODE。通常は 連続(shunt+bus)/変換 1.1ms で、
+// 平均回数だけ指示 (avg N) で変える。既定の平均 16 回なら 0x4527。
+static constexpr int      INA_AVG_N[]     = {1, 4, 16, 64, 128};   // AVG ビット 0〜4 に対応
+static constexpr int      INA_AVG_COUNT   = sizeof(INA_AVG_N) / sizeof(INA_AVG_N[0]);
+static constexpr int      INA_AVG_DEFAULT = 2;                     // 16 回
+static int                g_ina_avg = INA_AVG_DEFAULT;             // 現在の平均回数 (INA_AVG_N の index)
+static uint16_t ina226Config() { return 0x4000 | (uint16_t(g_ina_avg) << 9) | (4 << 6) | (4 << 3) | 7; }
+// 突入電流の記録用: 平均なし・シャントだけ・変換 140µs の連続 (バス電圧は測らない)。
+static constexpr uint16_t INA226_CONFIG_FAST = 0x4000 | (0 << 9) | (4 << 6) | (0 << 3) | 5;
 
 struct Ina226Unit {
   const char *name;
@@ -190,20 +198,34 @@ static uint8_t g_enc_uid[ENC_MAX + 1][4] = {{0}};
 static bool    g_enc_uid_ok[ENC_MAX + 1] = {false};
 static int8_t  g_enc_ident[ENC_MAX + 1]  = {-1};  // ENC_IDENTITY index / -1=unknown
 
-#define FW_VERSION "0.9.3-ble"   // 送信出力を技適の範囲に下げる (BLE 0dBm・Wi-Fi 5dBm)
+#define FW_VERSION "0.10.0"   // 指示の受け口 (USB の行・BLE の NUS RX)・平均化の切替・突入電流の記録・LED・ブザー
+// 0.9.3-ble: 送信出力を技適の範囲に下げる (BLE 0dBm・Wi-Fi 5dBm)
 // 0.9.2-ble: USB の送信領域を 4096 バイトに (0.9.1 で USB の行が 255 文字前後で切れた不具合の修正)
 // 0.9.1-ble: USB を読まれていなくても書き込みで待たない (Serial.setTxTimeoutMs(0))
 // 0.9.0-ble: BLE 試作: USB と同じ JSON 行を BLE (NUS) でも通知。各行に通し番号 seq
 // 0.8.0: ノブ押下を 15ms ごとに読み、押下回数 pc を JSON 送出 (短い押下の取りこぼし対策)
 
 // ---- BLE 試作 (HANDOFF 2026-12-09) ------------------------------------------
-// Nordic UART Service の TX (notify) だけを持つ読み出し専用の送り口。外から書き込む口は作らない。
+// Nordic UART Service の TX (notify) で JSON 行を送り、RX (write) で 1 行の指示を受ける (0.10.0〜)。
 // 1 行が MTU に収まらないことがあるので、行を (MTU-3) バイトずつに分けて通知し、受け側が '\n' までつなぐ。
-// 試作のため暗号化・ペアリングはしない (近くの機器からテレメトリは見える。CoreS3 を操作する経路は無い)。
+// 暗号化・ペアリングはしない。近くの機器からテレメトリは見え、指示も送れる。このため受ける指示は
+// 測定の設定・LED・短い音に限り、値の範囲を必ず絞る (handleCommand)。設定の保存や書き換えの指示は作らない。
 static const char* BLE_NAME    = "CZ-FRONT";
 static const int8_t BLE_TX_DBM  = 0;     // 技適の範囲 (bleBegin のコメント参照)
 static const char* NUS_SERVICE = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
 static const char* NUS_TX      = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
+static const char* NUS_RX      = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
+// 指示の行 (USB・BLE 共通)。BLE のコールバックは別タスクなので、キューに積んで loop() で処理する。
+static constexpr size_t CMD_MAX = 48;
+struct CmdLine { char s[CMD_MAX]; };
+static QueueHandle_t g_cmd_q = nullptr;
+static void cmdPush(const char* s, size_t n) {
+  CmdLine c;
+  if (n >= CMD_MAX) n = CMD_MAX - 1;
+  memcpy(c.s, s, n);
+  c.s[n] = '\0';
+  if (g_cmd_q) xQueueSend(g_cmd_q, &c, 0);       // あふれたら捨てる
+}
 static NimBLEServer*         g_ble_srv = nullptr;
 static NimBLECharacteristic* g_ble_tx  = nullptr;
 static volatile uint16_t     g_ble_mtu = 23;      // 交渉後の ATT MTU (既定 23)
@@ -272,6 +294,20 @@ class BleServerCB : public NimBLEServerCallbacks {
   }
 };
 
+// RX に書かれたバイト列を改行で区切り、行ごとにキューへ積む。
+class BleRxCB : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo& info) override {
+    static char   line[CMD_MAX];
+    static size_t len = 0;
+    const std::string v = c->getValue();
+    for (char ch : v) {
+      if (ch == '\n' || ch == '\r') { if (len) cmdPush(line, len); len = 0; }
+      else if (len < CMD_MAX - 1)   line[len++] = ch;
+      else                          len = 0;      // 長すぎる行は捨てる
+    }
+  }
+};
+
 static void bleBegin() {
   NimBLEDevice::init(BLE_NAME);
   // 技適 (219-239073) の BLE は 1.5mW・上限 +20% (1.8mW)。ESP32-S3 の既定 +9dBm (約 8mW)
@@ -289,6 +325,8 @@ static void bleBegin() {
   g_ble_srv->setCallbacks(new BleServerCB());
   NimBLEService* svc = g_ble_srv->createService(NUS_SERVICE);
   g_ble_tx = svc->createCharacteristic(NUS_TX, NIMBLE_PROPERTY::NOTIFY);
+  NimBLECharacteristic* rx = svc->createCharacteristic(NUS_RX, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+  rx->setCallbacks(new BleRxCB());
   // NimBLE 2.x ではサービスはサーバーの開始 (広告の開始) と同時に始まる
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   adv->setName(BLE_NAME);
@@ -475,11 +513,217 @@ static void ina226Init() {
   uint16_t mfg = 0, die = 0;
   readWord16(INA226_ADDR, INA_REG_MFG_ID, mfg);
   readWord16(INA226_ADDR, INA_REG_DIE_ID, die);
-  bool ok_cfg = writeWord16(INA226_ADDR, INA_REG_CONFIG, INA226_CONFIG);
+  bool ok_cfg = writeWord16(INA226_ADDR, INA_REG_CONFIG, ina226Config());
   bool ok_cal = writeWord16(INA226_ADDR, INA_REG_CAL, INA226_UNITS[g_ina_unit].cal);
   Serial.printf("{\"log\":\"ina226_init\",\"unit\":\"%s\",\"mfg_id\":\"0x%04X\",\"die_id\":\"0x%04X\","
                 "\"cfg_ok\":%d,\"cal_ok\":%d}\n",
                 INA226_UNITS[g_ina_unit].name, mfg, die, ok_cfg ? 1 : 0, ok_cal ? 1 : 0);
+}
+
+// USB と BLE の両方へ 1 行送る (buf は len+1 バイト以上あること)。
+static void emitLine(char* buf, int len) {
+  Serial.println(buf);
+  buf[len] = '\n';
+  bleSendLine(buf, len + 1);
+  buf[len] = '\0';
+}
+
+// ---- 突入電流の記録 (0.10.0〜) ----------------------------------------------
+// 指示 "cap arm <mA>" で待機に入り、専用タスクが INA226 の電流レジスタだけを続けて読む。
+// 大きさがしきい値以上になったら、その前 CAP_PRE 個と、その後 CAP_POST_US の間を記録して送る。
+// 待機中と記録中は、loop() 側の I2C (INA226・MLX90614・バスの列挙) を止める。
+// I2C は 100kHz のまま (同じバスの MLX90614 が 100kHz までのため)。読む速さは実測で決まり、
+// 平均の間隔 dt_us と最大の間隔 gap_us を結果に付ける。
+enum CapState { CAP_IDLE = 0, CAP_ARMED, CAP_REC, CAP_DONE };
+static constexpr int      CAP_MAX     = 1000;     // 記録する点数の上限
+static constexpr int      CAP_PRE     = 64;       // しきい値を超える前に残す点数
+static constexpr uint32_t CAP_POST_US = 225000;   // しきい値を超えてから記録する時間
+static constexpr int      CAP_CHUNK   = 80;       // 1 行で送る点数
+static volatile int  g_cap_state  = CAP_IDLE;
+static volatile bool g_cap_cancel = false;
+static int16_t  g_cap_buf[CAP_MAX];               // 電流レジスタの生値 (×current_lsb で A)
+static volatile int g_cap_n = 0;
+static int      g_cap_pre = 0, g_cap_unit = 0;
+static uint32_t g_cap_dt_us = 0, g_cap_gap_us = 0, g_cap_id = 0;
+static float    g_cap_thr = 0.05f;                // しきい値 [A]
+static volatile int g_cap_send_off = -1;          // 送出の進み (-1=送っていない / 0=見出しから)
+static uint32_t g_cap_last_send_ms = 0;
+
+static void capTask(void*) {
+  static int16_t ring[CAP_PRE];
+  for (;;) {
+    if (g_cap_state != CAP_ARMED) { vTaskDelay(pdMS_TO_TICKS(10)); continue; }
+    const float lsb = INA226_UNITS[g_ina_unit].current_lsb;
+    long thr = lroundf(g_cap_thr / lsb);
+    if (thr < 2) thr = 2;
+    if (thr > 32767) thr = 32767;
+    writeWord16(INA226_ADDR, INA_REG_CONFIG, INA226_CONFIG_FAST);
+    vTaskDelay(pdMS_TO_TICKS(2));
+    Wire.beginTransmission(INA226_ADDR);          // 読むレジスタを電流に固定 (以後は読むだけ)
+    Wire.write(INA_REG_CURRENT);
+    Wire.endTransmission();
+    int ri = 0, rc = 0, n = 0, fails = 0;
+    bool trig = false, err = false;
+    uint32_t t_trig = 0, t_prev = 0, gap = 0;
+    while (!g_cap_cancel) {
+      if (Wire.requestFrom((int)INA226_ADDR, 2) != 2) {
+        if (++fails > 50) { err = true; break; }
+        vTaskDelay(1);
+        continue;
+      }
+      const uint8_t hi = Wire.read(), lo = Wire.read();
+      const int16_t v = int16_t((uint16_t(hi) << 8) | lo);
+      const uint32_t t = micros();
+      if (!trig) {
+        ring[ri] = v; ri = (ri + 1) % CAP_PRE; if (rc < CAP_PRE) rc++;
+        if (abs((int)v) >= thr) {
+          trig = true;
+          g_cap_state = CAP_REC;
+          for (int k = 0; k < rc; k++) g_cap_buf[n++] = ring[(ri - rc + k + CAP_PRE) % CAP_PRE];
+          g_cap_pre = rc - 1;                     // 最後の 1 点がしきい値を超えた点
+          t_trig = t_prev = t;
+        }
+      } else {
+        if (t - t_prev > gap) gap = t - t_prev;
+        t_prev = t;
+        g_cap_buf[n++] = v;
+        if (n >= CAP_MAX || t - t_trig >= CAP_POST_US) break;
+      }
+    }
+    writeWord16(INA226_ADDR, INA_REG_CONFIG, ina226Config());   // 通常の設定へ戻す
+    if (trig && !g_cap_cancel && !err) {
+      const int post = n - g_cap_pre - 1;
+      g_cap_dt_us  = post > 0 ? (t_prev - t_trig) / post : 0;
+      g_cap_gap_us = gap;
+      g_cap_unit   = g_ina_unit;
+      g_cap_n      = n;
+      g_cap_id++;
+      g_cap_send_off = 0;
+      g_cap_state  = CAP_DONE;
+    } else {
+      if (err) Serial.println("{\"log\":\"cap\",\"ev\":\"error\",\"reason\":\"i2c\"}");
+      g_cap_state = CAP_IDLE;
+    }
+    g_cap_cancel = false;
+  }
+}
+
+static bool capActive() { return g_cap_state == CAP_ARMED || g_cap_state == CAP_REC; }
+
+// 記録の結果を 1 回に 1 行ずつ送る (見出し → データ → 終わり)。USB の送信領域 (4096B) と BLE の
+// 通知をあふれさせないよう、行を短くし、間隔を空ける。
+static void capSendNext(uint32_t now) {
+  if (g_cap_send_off < 0 || now - g_cap_last_send_ms < 30) return;
+  g_cap_last_send_ms = now;
+  static char buf[700];
+  int len;
+  const int n = g_cap_n;
+  if (g_cap_send_off == 0) {
+    int peak = 0;
+    for (int k = 0; k < n; k++) if (abs((int)g_cap_buf[k]) > abs(peak)) peak = g_cap_buf[k];
+    len = snprintf(buf, sizeof(buf),
+                   "{\"log\":\"cap\",\"ev\":\"head\",\"id\":%lu,\"unit\":\"%s\",\"lsb\":%.6f,\"dt_us\":%lu,"
+                   "\"gap_us\":%lu,\"pre\":%d,\"n\":%d,\"thr\":%.4f,\"peak\":%.4f}",
+                   (unsigned long)g_cap_id, INA226_UNITS[g_cap_unit].name,
+                   INA226_UNITS[g_cap_unit].current_lsb, (unsigned long)g_cap_dt_us,
+                   (unsigned long)g_cap_gap_us, g_cap_pre, n, g_cap_thr,
+                   peak * INA226_UNITS[g_cap_unit].current_lsb);
+    emitLine(buf, len);
+    g_cap_send_off = 1;
+    return;
+  }
+  const int off = g_cap_send_off - 1;
+  if (off >= n) {
+    len = snprintf(buf, sizeof(buf), "{\"log\":\"cap\",\"ev\":\"end\",\"id\":%lu,\"n\":%d}",
+                   (unsigned long)g_cap_id, n);
+    emitLine(buf, len);
+    g_cap_send_off = -1;
+    return;
+  }
+  len = snprintf(buf, sizeof(buf), "{\"log\":\"cap\",\"ev\":\"data\",\"id\":%lu,\"off\":%d,\"d\":[",
+                 (unsigned long)g_cap_id, off);
+  int k = off;
+  for (; k < n && k < off + CAP_CHUNK; k++)
+    len += snprintf(buf + len, sizeof(buf) - len, "%s%d", k > off ? "," : "", (int)g_cap_buf[k]);
+  len += snprintf(buf + len, sizeof(buf) - len, "]}");
+  emitLine(buf, len);
+  g_cap_send_off = k + 1;
+}
+
+// ---- 指示の処理 (USB の行・BLE の RX) ----------------------------------------
+// 受ける指示 (どれも値の範囲を絞る。設定は保存しない):
+//   avg <1|4|16|64|128>        INA226 の平均回数
+//   cap arm <mA> / cap off / cap send   突入電流の記録の待機・中止・結果の送り直し
+//   led <R|B|*> <RRGGBB>       Chain Encoder の LED (役割で指定)
+//   beep <Hz> <ms>             スピーカーで短い音
+static void handleCommand(char* line) {
+  char* save = nullptr;
+  const char* cmd = strtok_r(line, " \t", &save);
+  const char* a1  = strtok_r(nullptr, " \t", &save);
+  const char* a2  = strtok_r(nullptr, " \t", &save);
+  if (!cmd) return;
+  bool ok = false;
+  if (!strcmp(cmd, "avg") && a1) {
+    const int want = atoi(a1);
+    for (int k = 0; k < INA_AVG_COUNT; k++) {
+      if (INA_AVG_N[k] != want) continue;
+      g_ina_avg = k;
+      if (!capActive() && !g_radio_off) writeWord16(INA226_ADDR, INA_REG_CONFIG, ina226Config());
+      ok = true;
+    }
+  } else if (!strcmp(cmd, "cap") && a1) {
+    if (!strcmp(a1, "arm") && !g_radio_off) {
+      float ma = a2 ? atof(a2) : 50.0f;
+      if (ma < 1.0f) ma = 1.0f;
+      if (ma > 10000.0f) ma = 10000.0f;
+      if (!capActive()) {
+        g_cap_thr = ma / 1000.0f;
+        g_cap_send_off = -1;
+        g_cap_cancel = false;
+        g_cap_state = CAP_ARMED;
+      }
+      ok = true;
+    } else if (!strcmp(a1, "off")) {
+      if (capActive()) g_cap_cancel = true;
+      else             g_cap_state = CAP_IDLE;
+      g_cap_send_off = -1;
+      ok = true;
+    } else if (!strcmp(a1, "send")) {
+      if (g_cap_state == CAP_DONE && g_cap_n > 0) { g_cap_send_off = 0; ok = true; }
+    }
+  } else if (!strcmp(cmd, "led") && a1 && a2 && strlen(a2) == 6) {
+    const unsigned long c = strtoul(a2, nullptr, 16);
+    uint8_t rgb[3] = { uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c) };
+    for (uint16_t id = 1; id <= g_enc_num && id <= ENC_MAX; id++) {
+      const char role = (g_enc_ident[id] >= 0) ? ENC_IDENTITY[g_enc_ident[id]].role : '?';
+      if (a1[0] != '*' && a1[0] != role) continue;
+      uint8_t op = 0;
+      if (chain.setRGBValue(id, 0, 1, rgb, 3, &op, 30) == CHAIN_OK) ok = true;
+    }
+  } else if (!strcmp(cmd, "beep")) {
+    int hz = a1 ? atoi(a1) : 2000, ms = a2 ? atoi(a2) : 80;
+    if (hz < 200) hz = 200;
+    if (hz > 5000) hz = 5000;
+    if (ms < 10) ms = 10;
+    if (ms > 500) ms = 500;
+    M5.Speaker.tone(hz, ms);
+    ok = true;
+  }
+  Serial.printf("{\"log\":\"cmd\",\"cmd\":\"%s\",\"ok\":%d}\n", cmd, ok ? 1 : 0);
+}
+
+// USB の受信を行に区切ってキューへ積み、キューの指示を順に処理する。
+static void pollCommands() {
+  static char   line[CMD_MAX];
+  static size_t len = 0;
+  while (Serial.available() > 0) {
+    const char ch = (char)Serial.read();
+    if (ch == '\n' || ch == '\r') { if (len) cmdPush(line, len); len = 0; }
+    else if (len < CMD_MAX - 1)   line[len++] = ch;
+    else                          len = 0;
+  }
+  CmdLine c;
+  while (g_cmd_q && xQueueReceive(g_cmd_q, &c, 0) == pdTRUE) handleCommand(c.s);
 }
 
 // 指定ピンで I2C を初期化しバスを列挙。検出数を返す。
@@ -1671,6 +1915,12 @@ void setup() {
   // HTTPS/TLS でスタックを使うため余裕を持って 20KB 確保。
   xTaskCreatePinnedToCore(netTask, "net", 20480, nullptr, 1, nullptr, 0);
 
+  // 指示のキューと、突入電流を読むタスク (loop と同じ core 1・優先度は loop より上。I2C の
+  // 転送を待つ間は loop に実行が回る)。スピーカーの音量は控えめにする。
+  g_cmd_q = xQueueCreate(8, sizeof(CmdLine));
+  xTaskCreatePinnedToCore(capTask, "cap", 4096, nullptr, 2, nullptr, 1);
+  M5.Speaker.setVolume(96);
+
   bleBegin();
 }
 
@@ -1681,6 +1931,10 @@ static void updateRadioForPage() {
   if (want_off == g_radio_off) return;   // 状態変化なし
   g_radio_off = want_off;                // netTask (Wi-Fi 側) もこのフラグを見る
   if (want_off) {
+    if (capActive()) {                   // 突入電流の待機・記録を止めてからバスを放す
+      g_cap_cancel = true;
+      for (int k = 0; k < 50 && capActive(); k++) delay(2);
+    }
     Wire.end();                          // I2C バス解放 (Port A センサ停止)
     Serial.println("{\"log\":\"radio\",\"iface\":\"i2c\",\"state\":\"off\"}");
   } else {
@@ -1699,6 +1953,10 @@ void loop() {
   // タッチ (左右スワイプでページ送り) を毎ループ処理し応答性を確保。
   // Wi-Fi 接続・NTP・天気取得は netTask (core 0) が担当しメインループを止めない。
   handleTouch();
+
+  // CardputerZero からの指示 (USB の行・BLE の RX) と、突入電流の結果の送出。
+  pollCommands();
+  capSendNext(now);
 
   // TIMER ページ表示中は Wi-Fi/I2C を停止、他ページへ戻すと再接続 (省電力)。
   updateRadioForPage();
@@ -1721,7 +1979,7 @@ void loop() {
   if (g_radio_off) return;
 
   // 配線確認用: 2s 毎に I2C バスを再列挙 + INA226 ID を読取 + Chain ノード列挙。
-  if (now - g_last_scan_ms >= SCAN_INTERVAL_MS) {
+  if (now - g_last_scan_ms >= SCAN_INTERVAL_MS && !capActive()) {
     g_last_scan_ms = now;
     i2cScanOn(PORT_A_SDA, PORT_A_SCL);
     uint16_t mfg = 0, die = 0;
@@ -1772,16 +2030,22 @@ void loop() {
   }
 
   // ---- INA226 (校正済み: 電圧/電流/電力) ----
+  // 突入電流の待機・記録中は I2C を専用タスクに任せ、ここでは読まない (値は NAN で送る)。
+  const bool cap_busy = capActive();
   g_r.ina_v = g_r.ina_i = g_r.ina_p = NAN;
   uint16_t raw;
-  if (readWord16(INA226_ADDR, INA_REG_BUS_V, raw))   g_r.ina_v = raw * 0.00125f;             // 1.25mV/bit
-  if (readWord16(INA226_ADDR, INA_REG_CURRENT, raw)) g_r.ina_i = int16_t(raw) * INA226_UNITS[g_ina_unit].current_lsb;  // 符号付き
-  if (readWord16(INA226_ADDR, INA_REG_POWER, raw))   g_r.ina_p = raw * INA226_UNITS[g_ina_unit].power_lsb;   // 符号なし
+  if (!cap_busy) {
+    if (readWord16(INA226_ADDR, INA_REG_BUS_V, raw))   g_r.ina_v = raw * 0.00125f;             // 1.25mV/bit
+    if (readWord16(INA226_ADDR, INA_REG_CURRENT, raw)) g_r.ina_i = int16_t(raw) * INA226_UNITS[g_ina_unit].current_lsb;  // 符号付き
+    if (readWord16(INA226_ADDR, INA_REG_POWER, raw))   g_r.ina_p = raw * INA226_UNITS[g_ina_unit].power_lsb;   // 符号なし
+  }
 
   // ---- MLX90614 ----
   g_r.t_obj = g_r.t_amb = NAN;
-  if (readWordLE(MLX_ADDR, MLX_REG_T_OBJ, raw)) g_r.t_obj = raw * 0.02f - 273.15f;
-  if (readWordLE(MLX_ADDR, MLX_REG_T_AMB, raw)) g_r.t_amb = raw * 0.02f - 273.15f;
+  if (!cap_busy) {
+    if (readWordLE(MLX_ADDR, MLX_REG_T_OBJ, raw)) g_r.t_obj = raw * 0.02f - 273.15f;
+    if (readWordLE(MLX_ADDR, MLX_REG_T_AMB, raw)) g_r.t_amb = raw * 0.02f - 273.15f;
+  }
 
   // ---- Chain Encoder (Port C UART・デイジーチェーン) ----
   // delta を積算して累積カウント(g_enc_count)を更新しつつ JSON 配列化。
@@ -1851,16 +2115,18 @@ void loop() {
   // ---- JSON 1 行送信 ----
   char buf[800];
   int blen = snprintf(buf, sizeof(buf),
-           "{\"seq\":%lu,\"ble\":{\"conn\":%d,\"mtu\":%u,\"fail\":%lu},"
+           "{\"seq\":%lu,\"fw\":\"" FW_VERSION "\",\"ble\":{\"conn\":%d,\"mtu\":%u,\"fail\":%lu},"
            "\"bat\":{\"pct\":%d,\"chg\":%d,\"v\":%.2f},"
-           "\"ina\":{\"v\":%.3f,\"i\":%.4f,\"p\":%.4f},"
+           "\"ina\":{\"v\":%.3f,\"i\":%.4f,\"p\":%.4f,\"unit\":\"%s\",\"avg\":%d},"
+           "\"cap\":{\"st\":%d,\"id\":%lu},"
            "\"ncir\":{\"t_obj\":%.2f,\"t_amb\":%.2f},"
            "\"mag\":{\"ok\":%d,\"x\":%.2f,\"y\":%.2f,\"z\":%.2f,\"heading\":%.1f},"
            "\"acc\":{\"ok\":%d,\"x\":%.4f,\"y\":%.4f,\"z\":%.4f},"
            "\"enc\":%s}",
            (unsigned long)g_seq++, g_ble_conn ? 1 : 0, (unsigned)g_ble_mtu, (unsigned long)g_ble_fail,
            g_r.bat_pct, g_r.bat_chg, g_r.bat_v,
-           g_r.ina_v, g_r.ina_i, g_r.ina_p, g_r.t_obj, g_r.t_amb,
+           g_r.ina_v, g_r.ina_i, g_r.ina_p, INA226_UNITS[g_ina_unit].name, INA_AVG_N[g_ina_avg],
+           (int)g_cap_state, (unsigned long)g_cap_id, g_r.t_obj, g_r.t_amb,
            g_r.mag_ok, g_r.mx, g_r.my, g_r.mz, heading,
            acc_ok, acx, acy, acz, encbuf);
   Serial.println(buf);

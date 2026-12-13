@@ -28,7 +28,7 @@ def _frame_from_dict(o: dict) -> Frame:
     ina = None
     if isinstance(o.get("ina"), dict):
         a = o["ina"]
-        ina = Power(v=a.get("v"), i=a.get("i"), p=a.get("p"))
+        ina = Power(v=a.get("v"), i=a.get("i"), p=a.get("p"), unit=a.get("unit"), avg=a.get("avg"))
     ncir = None
     if isinstance(o.get("ncir"), dict):
         n = o["ncir"]
@@ -56,7 +56,9 @@ def _frame_from_dict(o: dict) -> Frame:
             btn=int(e.get("btn", 0)),
             pc=int(e["pc"]) if e.get("pc") is not None else None,
         ))
-    return Frame(bat=bat, ina=ina, ncir=ncir, mag=mag, acc=acc, encoders=encoders)
+    cap = o.get("cap") if isinstance(o.get("cap"), dict) else {}
+    return Frame(bat=bat, ina=ina, ncir=ncir, mag=mag, acc=acc, encoders=encoders,
+                 fw=o.get("fw"), cap_state=cap.get("st"), cap_id=cap.get("id"))
 
 
 def parse_line(line: str) -> Optional[Union[Frame, LogLine]]:

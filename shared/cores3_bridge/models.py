@@ -37,6 +37,8 @@ class Power:
     v: Optional[float]          # バス電圧 [V]
     i: Optional[float]          # 電流 [A]（符号付き）
     p: Optional[float]          # 電力 [W]
+    unit: Optional[str] = None  # CoreS3 で選択中のユニット種別 "10A"／"1A"（FW 0.10.0〜）
+    avg: Optional[int] = None   # INA226 の平均回数（FW 0.10.0〜）
 
 
 @dataclass
@@ -116,6 +118,9 @@ class Frame:
     mag: Optional[Mag] = None
     acc: Optional[Accel] = None
     encoders: list[Encoder] = field(default_factory=list)
+    fw: Optional[str] = None            # ファームウェアの版（FW 0.10.0〜。旧 FW は None）
+    cap_state: Optional[int] = None     # 突入電流の記録: 0=なし 1=待機 2=記録中 3=結果あり（FW 0.10.0〜）
+    cap_id: Optional[int] = None        # 最後に記録した結果の番号
 
     def encoder(self, *, role: Optional[str] = None,
                 uid: Optional[str] = None) -> Optional[Encoder]:

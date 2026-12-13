@@ -16,13 +16,41 @@ from fb_ui import KEY  # noqa: E402
 class FakeLink:
     def __init__(self, transport="ble", state="ok"):
         self.q = []
+        self.logs = []
+        self.sent = []
+        self.fw = "0.10.0"
+        self.unit, self.avg = "10A", 16
+        self.cap_state, self.cap_id = 0, 0
         self.st = {"state": state, "transport": transport, "detail": "", "error": None, "frames": 0}
         self.closed = False
 
     def push(self, v, i, enc=(), ts=None):
-        ina = None if v is None else Power(v=v, i=i, p=None)
+        ina = None if v is None else Power(v=v, i=i, p=None, unit=self.unit, avg=self.avg)
+        if v is None and self.cap_state in (1, 2):
+            ina = Power(v=None, i=None, p=None, unit=self.unit, avg=self.avg)
         self.q.append((time.time() if ts is None else ts,
-                       Frame(bat=Battery(pct=80, chg=0, v=3.9), ina=ina, encoders=list(enc))))
+                       Frame(bat=Battery(pct=80, chg=0, v=3.9), ina=ina, encoders=list(enc), fw=self.fw,
+                             cap_state=self.cap_state if self.fw else None,
+                             cap_id=self.cap_id if self.fw else None)))
+
+    def send(self, cmd):
+        self.sent.append(cmd)
+        return True
+
+    def drain_logs(self):
+        out, self.logs = self.logs, []
+        return out
+
+    def capture(self, raw, missing_first=False, thr=0.05):
+        """記録の結果の行を積む。missing_first なら最初のデータ行を落とす。"""
+        self.cap_id += 1
+        self.cap_state = 3
+        head = {"log": "cap", "ev": "head", "id": self.cap_id, "unit": self.unit, "lsb": 0.001,
+                "dt_us": 500, "gap_us": 800, "pre": 2, "n": len(raw), "thr": thr}
+        data = [{"log": "cap", "ev": "data", "id": self.cap_id, "off": k, "d": raw[k:k + 4]}
+                for k in range(0, len(raw), 4)]
+        self.logs += [head] + (data[1:] if missing_first else data)
+        self.logs.append({"log": "cap", "ev": "end", "id": self.cap_id, "n": len(raw)})
 
     def drain(self):
         out, self.q = self.q, []
@@ -83,6 +111,8 @@ class AppTest(unittest.TestCase):
         self.key("left")
         self.assertEqual(self.app.view, "METER")
         self.key("left")
+        self.assertEqual(self.app.view, "INRUSH")
+        self.key("4")
         self.assertEqual(self.app.view, "CONT")
         self.key("3")
         self.assertEqual(self.app.view, "GRAPH")
@@ -205,6 +235,172 @@ class AppTest(unittest.TestCase):
     def test_close_closes_link(self):
         self.app.close()
         self.assertTrue(self.link.closed)
+
+    # ---- CoreS3 への指示（FW 0.10.0〜） ----
+    def test_avg_cycles_from_reported_value(self):
+        self.link.push(5.0, 0.2)
+        self.app.tick()
+        self.key("a")
+        self.assertEqual(self.link.sent[-1], "avg 64")
+        self.link.avg = 128
+        self.link.push(5.0, 0.2)
+        self.app.tick()
+        self.key("a")
+        self.assertEqual(self.link.sent[-1], "avg 1")
+
+    def test_old_firmware_sends_nothing(self):
+        self.link.fw = None
+        self.link.push(5.0, 0.2)
+        self.app.tick()
+        self.key("a")
+        self.key("5")
+        self.key("enter")
+        self.assertEqual(self.link.sent, [])
+        self.assertIn("0.10.0", self.app.msg)
+        self.app.render()
+
+    def test_zero_offset(self):
+        for _ in range(6):
+            self.link.push(5.0, 0.0012)
+        self.app.tick()
+        self.key("0")
+        self.assertAlmostEqual(self.app.zero["10A"], 0.0012)
+        self.link.push(5.0, 0.2012)
+        self.app.tick()
+        self.assertAlmostEqual(self.app.cur.i, 0.2)
+        self.assertAlmostEqual(self.app.cur.p, 1.0)
+        self.key("backspace")
+        self.assertEqual(self.app.zero, {})
+
+    def test_zero_refused_under_load(self):
+        for _ in range(6):
+            self.link.push(5.0, 0.2)
+        self.app.tick()
+        self.key("0")
+        self.assertEqual(self.app.zero, {})
+        self.assertIn("負荷", self.app.msg)
+
+    def test_beep_on_continuity(self):
+        self.link.push(0.0, 0.0)
+        self.app.tick()
+        self.key("4")
+        self.key("enter")
+        self.link.push(0.0, 0.0)
+        self.link.push(0.01, 0.005)
+        self.link.push(0.01, 0.005)                   # OK が続いても鳴らすのは 1 回
+        self.app.tick()
+        self.assertEqual([c for c in self.link.sent if c.startswith("beep")], ["beep 2400 120"])
+        self.link.push(0.0, 0.0)
+        self.link.push(0.01, 0.005)
+        self.app.tick()
+        self.assertEqual(len([c for c in self.link.sent if c.startswith("beep")]), 2)
+        self.key("b")                                 # 音を切る
+        self.link.push(0.0, 0.0)
+        self.link.push(0.01, 0.005)
+        self.app.tick()
+        self.assertEqual(len([c for c in self.link.sent if c.startswith("beep")]), 2)
+
+    def test_led_follows_state(self):
+        self.link.push(5.0, 0.2, enc=[enc("R", 0, 0)])
+        self.app.icon_until = 0
+        self.app.tick()
+        self.assertEqual(self.link.sent[-1], "led * 003000")          # 測定中＝緑
+        n = len(self.link.sent)
+        self.link.push(5.0, 0.2, enc=[enc("R", 0, 0)])
+        self.app.tick()
+        self.assertEqual(len(self.link.sent), n)                      # 変わらなければ送らない
+        self.key("l")
+        self.link.push(5.0, 0.2, enc=[enc("R", 0, 0)])
+        self.app.tick()
+        self.assertEqual(self.link.sent[-1], "led * 000040")          # 記録中＝青
+        self.key("2")                                                 # 結線が変わる＝紫
+        self.link.push(5.0, 0.2, enc=[enc("R", 0, 0)])
+        self.app.ingest()
+        self.app.update_led()
+        self.assertEqual(self.link.sent[-1], "led * 300030")
+        self.app.close()
+        self.assertEqual(self.link.sent[-1], "led * 000000")
+
+    def test_led_not_sent_without_encoder(self):
+        self.link.push(5.0, 0.2)
+        self.app.tick()
+        self.assertEqual(self.link.sent, [])
+
+    # ---- 突入電流 ----
+    def test_inrush_arm_cancel_and_leave(self):
+        self.link.push(5.0, 0.0)
+        self.app.tick()
+        self.key("5")
+        self.key("up")
+        self.key("enter")
+        self.assertEqual(self.link.sent[-1], "cap arm 100")
+        self.link.cap_state = 1
+        self.link.push(None, None)
+        self.app.tick()
+        self.assertTrue(self.app.capturing())
+        self.assertFalse(self.app.ina_missing)
+        self.key("up")                                # 待機中はしきい値を変えない
+        self.assertEqual(tester.CAP_THRESHOLDS_MA[self.app.cap_ti], 100)
+        self.app.render()
+        self.key("1")                                 # 画面を離れると待機をやめる
+        self.assertEqual(self.link.sent[-1], "cap off")
+        self.app.render()                             # 待機中の案内
+
+    def test_inrush_capture_saved(self):
+        self.link.push(5.0, 0.0)
+        self.app.tick()
+        self.key("5")
+        self.link.capture([0, 1, 900, 2400, 1200, 600, 300, 240])
+        self.link.push(5.0, 0.24)
+        self.app.tick()
+        c = self.app.cap
+        self.assertTrue(c.complete)
+        self.assertAlmostEqual(c.peak, 2.4)
+        self.assertEqual(c.time_ms(2), 0.0)
+        self.assertAlmostEqual(c.above_ms, 3.0)       # 6 点 × 0.5ms
+        with open(self.app.cap_path, encoding="utf-8") as f:
+            rows = f.read().splitlines()
+        self.assertTrue(rows[0].startswith("# unit=10A"))
+        self.assertEqual(rows[1], "t_ms,current_a")
+        self.assertEqual(len(rows), 2 + 8)
+        self.app.render()
+
+    def test_inrush_missing_rows_ask_resend(self):
+        self.link.push(5.0, 0.0)
+        self.app.tick()
+        self.key("5")
+        raw = [0, 1, 900, 2400, 1200, 600, 300, 240]
+        self.link.capture(raw, missing_first=True)
+        self.app.tick()
+        self.assertIsNone(self.app.cap)
+        self.assertEqual(self.link.sent[-1], "cap send")
+        self.link.cap_id -= 1
+        self.link.capture(raw)
+        self.app.tick()
+        self.assertTrue(self.app.cap.complete)
+
+    def test_inrush_result_requested_after_reconnect(self):
+        self.link.cap_state, self.link.cap_id = 3, 7
+        self.link.push(5.0, 0.0)
+        self.app.tick()
+        self.assertNotIn("cap send", self.link.sent)  # ほかの画面では頼まない
+        self.key("5")
+        self.app.tick()
+        self.assertEqual(self.link.sent[-1], "cap send")
+
+    def test_wiring_icon(self):
+        self.assertGreater(self.app.icon_until, time.time())
+        self.app.render()
+        self.key("r")                                 # 何か押すと消える
+        self.assertEqual(self.app.icon_until, 0.0)
+        for view in ("VOLT", "CONT"):
+            self.app.goto(view)
+            if view == "CONT":
+                self.app.confirm()
+            self.assertGreater(self.app.icon_until, time.time())
+            self.link.push(5.0, 0.0)
+            self.app.ingest()
+            self.app.render()
 
 
 if __name__ == "__main__":

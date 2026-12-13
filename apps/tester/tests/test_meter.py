@@ -119,5 +119,41 @@ class CsvLogTest(unittest.TestCase):
         self.assertEqual(log.rows, 0)
 
 
+class ZeroLedTest(unittest.TestCase):
+    def test_zero_from(self):
+        z, why = meter.zero_from([0.001, 0.0012, 0.0008, 0.001, 0.001])
+        self.assertAlmostEqual(z, 0.001)
+        self.assertEqual(why, "")
+        self.assertIsNone(meter.zero_from([0.001])[0])               # 点が足りない
+        z, why = meter.zero_from([0.2] * 10)
+        self.assertIsNone(z)
+        self.assertIn("負荷", why)
+
+    def test_led_priority(self):
+        kw = dict(live=True, rewire=False, ng=False, armed=False, logging=False)
+        self.assertEqual(meter.led_color(**kw), meter.LED["measure"])
+        self.assertEqual(meter.led_color(**{**kw, "logging": True}), meter.LED["log"])
+        self.assertEqual(meter.led_color(**{**kw, "logging": True, "armed": True}), meter.LED["armed"])
+        self.assertEqual(meter.led_color(**{**kw, "logging": True, "ng": True}), meter.LED["ng"])
+        self.assertEqual(meter.led_color(**{**kw, "ng": True, "rewire": True}), meter.LED["rewire"])
+        self.assertEqual(meter.led_color(**{**kw, "live": False, "ng": True}), meter.LED["off"])
+
+
+class DemoSourceTest(unittest.TestCase):
+    def test_commands(self):
+        from cores3_bridge import CaptureAssembler
+        src = meter.DemoSource()
+        src.send("avg 64")
+        self.assertEqual(src.avg, 64)
+        src.send("cap arm 100")
+        src._finish_capture()
+        asm = CaptureAssembler()
+        caps = [c for c in (asm.feed(lg) for lg in src.drain_logs()) if c]
+        self.assertEqual(len(caps), 1)
+        self.assertTrue(caps[0].complete)
+        self.assertAlmostEqual(caps[0].thr, 0.1)
+        self.assertAlmostEqual(caps[0].peak, 2.4, places=2)
+
+
 if __name__ == "__main__":
     unittest.main()

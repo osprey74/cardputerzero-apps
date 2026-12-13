@@ -6,6 +6,9 @@
 - Stats                           Min / Max / 平均（手動リセット）
 - History                         直近の (時刻, V, A) を保持（グラフ用）
 - CsvLog                          CSV 記録（受けた測定値を 1 行ずつ）
+- zero_from                       ゼロ点（無負荷のときの電流のずれ）を直近の値から求める
+- save_capture_csv                突入電流の波形を CSV に保存
+- led_color                       Chain Encoder の LED の色
 - DemoSource                      PC での画面確認用の疑似データ
 """
 from __future__ import annotations
@@ -25,6 +28,14 @@ V_TOL = 0.05                 # ±5%
 V_OPEN = 0.2                 # これ未満は「入力なし」として判定しない
 CONT_MIN_MA, CONT_MAX_MA, CONT_STEP_MA = 0.5, 20.0, 0.5
 CONT_DEFAULT_MA = 1.0        # 5V＋1kΩ で約 5mA 流れる（INA226-10A の電流の刻みは 0.32mA）
+AVG_STEPS = (1, 4, 16, 64, 128)                      # INA226 の平均回数（CoreS3 FW 0.10.0〜）
+CAP_THRESHOLDS_MA = (10, 20, 50, 100, 200, 500, 1000, 2000, 5000)   # 突入電流の記録のしきい値
+CAP_DEFAULT_MA = 50
+ZERO_SAMPLES = 10            # ゼロ点に使う直近の点数（毎秒 5 行なら 2 秒ぶん）
+ZERO_LIMIT_A = 0.05          # これより大きい電流が流れているときはゼロ点にしない
+# Chain Encoder の LED（まぶしくないよう暗めにする）
+LED = {"off": "000000", "measure": "003000", "ng": "400000", "log": "000040", "rewire": "300030",
+       "armed": "302000"}
 
 
 @dataclass
@@ -183,6 +194,52 @@ class CsvLog:
         return self.path
 
 
+# ---------------------------------------------------------------- ゼロ点・突入電流・LED
+def zero_from(raw: list) -> tuple[Optional[float], str]:
+    """直近の電流（補正前）からゼロ点を求める。(ゼロ点, 理由)。決められないときはゼロ点が None。"""
+    if len(raw) < ZERO_SAMPLES // 2:
+        return None, "測定値が足りません"
+    mean = sum(raw) / len(raw)
+    if abs(mean) > ZERO_LIMIT_A:
+        return None, "電流が流れています。負荷を外してから押してください"
+    return mean, ""
+
+
+def save_capture_csv(folder: str, cap, now: Optional[float] = None) -> str:
+    """突入電流の波形を <folder>/inrush_YYYYMMDD_HHMMSS.csv に書く。1 行目は記録の条件（# で始まる）。"""
+    now = time.time() if now is None else now
+    os.makedirs(folder, exist_ok=True)
+    base = "inrush_" + datetime.fromtimestamp(now).strftime("%Y%m%d_%H%M%S")
+    path = os.path.join(folder, base + ".csv")
+    k = 2
+    while os.path.exists(path):
+        path = os.path.join(folder, f"{base}_{k}.csv")
+        k += 1
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        f.write(f"# unit={cap.unit} threshold_a={cap.thr:.4f} interval_us={cap.dt_us:.0f} "
+                f"max_gap_us={cap.gap_us:.0f} missing={cap.missing}\n")
+        w = csv.writer(f)
+        w.writerow(["t_ms", "current_a"])
+        for i, x in enumerate(cap.samples):
+            w.writerow([f"{cap.time_ms(i):.3f}", f"{x:.5f}"])
+    return path
+
+
+def led_color(*, live: bool, rewire: bool, ng: bool, armed: bool, logging: bool) -> str:
+    """LED の色（RRGGBB）。紫=結線の変更を案内中／赤=導通 NG／黄=突入電流の待機／青=記録中／緑=測定中。"""
+    if not live:
+        return LED["off"]
+    if rewire:
+        return LED["rewire"]
+    if ng:
+        return LED["ng"]
+    if armed:
+        return LED["armed"]
+    if logging:
+        return LED["log"]
+    return LED["measure"]
+
+
 # ---------------------------------------------------------------- デモ
 class DemoSource:
     """PC での画面確認用。CoreS3Link と同じ形（start／drain／status／close）で疑似の Frame を返す。
@@ -197,6 +254,10 @@ class DemoSource:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._frames = 0
+        self._logs: list = []
+        self.sent: list = []                 # 受けた指示（確認用）
+        self.avg = 16
+        self._cap_state, self._cap_id, self._cap_thr, self._cap_at = 0, 0, 0.05, 0.0
 
     @staticmethod
     def curve(sec: float) -> tuple[float, float]:
@@ -225,10 +286,48 @@ class DemoSource:
             v, i = self.curve(time.monotonic() - t0)
             v = max(0.0, v + rnd.gauss(0, 0.002))
             i = i + (rnd.gauss(0, 0.0003) if i else 0.0)
-            fr = Frame(bat=Battery(pct=87, chg=0, v=3.95), ina=Power(v=v, i=i, p=v * i))
             with self._lock:
+                if self._cap_state == 1 and time.monotonic() >= self._cap_at:
+                    self._finish_capture()
+                busy = self._cap_state == 1
+                ina = Power(v=None if busy else v, i=None if busy else i, p=None if busy else v * i,
+                            unit="10A", avg=self.avg)
+                fr = Frame(bat=Battery(pct=87, chg=0, v=3.95), ina=ina, fw="demo",
+                           cap_state=self._cap_state, cap_id=self._cap_id)
                 self._q.append((time.time(), fr))
                 self._frames += 1
+
+    def _finish_capture(self) -> None:
+        """待機から 2.5 秒後に、2.4A から約 0.235A へ落ち着く波形を「記録」したことにする。"""
+        import math
+        lsb, pre, n = 0.00032, 63, 480
+        raw = [0] * pre + [round((0.235 + 2.165 * math.exp(-k * 0.5 / 15)) / lsb) for k in range(n - pre)]
+        self._cap_id += 1
+        self._cap_state = 3
+        self._logs.append({"log": "cap", "ev": "head", "id": self._cap_id, "unit": "10A", "lsb": lsb,
+                           "dt_us": 500, "gap_us": 910, "pre": pre, "n": n, "thr": self._cap_thr})
+        for off in range(0, n, 80):
+            self._logs.append({"log": "cap", "ev": "data", "id": self._cap_id, "off": off,
+                               "d": raw[off:off + 80]})
+        self._logs.append({"log": "cap", "ev": "end", "id": self._cap_id, "n": n})
+
+    def send(self, cmd: str) -> bool:
+        t = cmd.split()
+        with self._lock:
+            self.sent.append(cmd)
+            if t[:1] == ["avg"] and len(t) > 1:
+                self.avg = int(t[1])
+            elif t[:2] == ["cap", "arm"]:
+                self._cap_thr = float(t[2]) / 1000 if len(t) > 2 else 0.05
+                self._cap_state, self._cap_at = 1, time.monotonic() + 2.5
+            elif t[:2] == ["cap", "off"]:
+                self._cap_state = 0
+        return True
+
+    def drain_logs(self) -> list:
+        with self._lock:
+            out, self._logs = self._logs, []
+        return out
 
     def drain(self) -> list:
         with self._lock:
