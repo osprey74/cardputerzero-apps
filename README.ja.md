@@ -64,7 +64,7 @@ Cap A と Cap B は同じ上部スロットを使うため同時装着不可。C
 | 09 | `nfc-lora-auth` | ★★☆☆☆ | Cap A + Cap B | オフグリッドバッジ認証 PoC（NFC 読取 → LoRa 中継） | 予定 |
 | 10 | `sdr-receiver` | ★★★★☆ | RTL-SDR V4 | 広帯域 SDR 受信 + 自作統合モニター（FM / ADS-B / AIS / NOAA APT / rtl_433） | 0.4.1 FM・中波・短波の受信とスペクトラム／ウォーターフォール・ゲインの切り替え・既知局リストからの選局と局名表示・キーボードか Chain Encoder（CoreS3 経由）で操作・実機で確認済み（短波は 15m ワイヤーで試聴・BCL ログは uConsole 版のみ） |
 | 11 | [`lan-scanner`](./apps/lan-scanner/) | ★★★★☆ | 本体内蔵 | 接続中のサブネットの機器発見（ICMP＋ARP）・mDNS／DNS の名前・メーカー名・TCP ポート確認 | **v0.1.1** |
-| 13 | `tester` | ★★★★☆ | INA226（Grove I2C） | DC 電圧・電流テスター | 予定 |
+| 13 | [`tester`](./apps/tester/) | ★★★★☆ | INA226（CoreS3 の Port A に挿し USB か BLE で受信） | DC 電圧・電流・電力テスター（3.3／5／12V の判定・直近 30 秒のグラフ・導通チェック・CSV 記録） | **v0.1.0** |
 | 14 | `qr-toolkit` | ★★★★☆ | 本体カメラ（標準版） | QR コードの読み取りと構造の解析 | 予定 |
 | 15 | [`ncir_thermometer`](./apps/ncir_thermometer/) | ★★★☆☆ | MLX90614（CoreS3 の Port A に挿し USB で受信） | 非接触温度計 | **v0.2.0** |
 | 16 | [`stellar-map`](./apps/stellar-map/) | ★★★☆☆ | 本体内蔵（GNSS・CoreS3 は任意） | 惑星・月も表示するオフライン星座盤（HDMI 出力・CoreS3 経由の Chain Encoder 操作） | **v0.1.10** |
@@ -103,7 +103,7 @@ cardputerzero-apps/
 │   ├── nfc-lora-auth/           # App 09
 │   ├── sdr-receiver/            # App 10  0.4.1（Python）
 │   ├── lan-scanner/             # App 11  v0.1.1
-│   ├── tester/                  # App 13
+│   ├── tester/                  # App 13  v0.1.0（Python）
 │   ├── ncir_thermometer/        # App 15  v0.2.0
 │   └── stellar-map/             # App 16  v0.1.10
 ├── shared/
@@ -112,7 +112,7 @@ cardputerzero-apps/
 │   ├── mlx90614/                # NCIR の値の受信: CoreS3 経由（App 15）
 │   ├── star_catalog/            # 星表と投影（App 16）
 │   ├── compass/                 # 方位（BMM150 など）
-│   ├── cores3_bridge/           # CoreS3 フロントエンドとの USB CDC 連携
+│   ├── cores3_bridge/           # CoreS3 フロントエンドからの受信（USB CDC／BLE）
 │   ├── lora_sx1262/             # SX1262 LoRa ドライバ（予定）
 │   ├── nfc_st25r3916/           # ST25R3916 NFC ドライバ（予定）
 │   ├── rf_cc1101/               # CC1101 Sub-GHz ドライバ（予定）

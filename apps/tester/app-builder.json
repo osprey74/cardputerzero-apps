@@ -1,0 +1,9 @@
+{
+  "package_name": "tester",
+  "version": "0.1.0",
+  "app_name": "Tester",
+  "bin_name": "tester",
+  "description": "App13 tester: DC voltage, current and power from an INA226-10A unit on CoreS3 Port A, received over USB or BLE. Voltage check for 3.3/5/12V, min/max/avg, 30-second graph, continuity check and CSV log. Framebuffer UI, 320x170. DC only, up to 30V and 10A.",
+  "runtime": "legacy-deb-only",
+  "caps": ["keyboard", "filesystem"]
+}

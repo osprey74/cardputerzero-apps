@@ -64,7 +64,7 @@ Cap A and Cap B share the same top-slot connector and cannot be mounted simultan
 | 09 | `nfc-lora-auth` | ★★☆☆☆ | Cap A + Cap B | Off-grid badge auth PoC (NFC scan → LoRa relay) | Planned |
 | 10 | `sdr-receiver` | ★★★★☆ | RTL-SDR V4 | Wideband SDR receiver + integrated spectrum monitor (FM / ADS-B / AIS / NOAA APT / rtl_433) | 0.4.1 FM/MW/SW reception + spectrum/waterfall, gain selection, tuning from the known-station list with station names, keyboard or Chain Encoder (via CoreS3), verified on device (SW heard with a 15 m wire; BCL log: uConsole only) |
 | 11 | [`lan-scanner`](./apps/lan-scanner/) | ★★★★☆ | Built-in | Host discovery (ICMP + ARP), mDNS/DNS names, vendor lookup and TCP port check on the connected subnet | **v0.1.1** |
-| 13 | `tester` | ★★★★☆ | INA226 (Grove I2C) | DC voltage/current tester | Planned |
+| 13 | [`tester`](./apps/tester/) | ★★★★☆ | INA226 (on CoreS3 Port A, via USB or BLE) | DC voltage/current/power tester with 3.3/5/12 V check, 30-second graph, continuity check and CSV log | **v0.1.0** |
 | 14 | `qr-toolkit` | ★★★★☆ | Built-in camera (standard edition) | QR code reader and structure analyzer | Planned |
 | 15 | [`ncir_thermometer`](./apps/ncir_thermometer/) | ★★★☆☆ | MLX90614 (on CoreS3 Port A, via USB) | Non-contact thermometer | **v0.2.0** |
 | 16 | [`stellar-map`](./apps/stellar-map/) | ★★★☆☆ | Built-in (GNSS and CoreS3 optional) | Offline star map with planets and the Moon (HDMI output, Chain Encoder control via CoreS3) | **v0.1.10** |
@@ -103,7 +103,7 @@ cardputerzero-apps/
 │   ├── nfc-lora-auth/           # App 09
 │   ├── sdr-receiver/            # App 10  0.4.1 (Python)
 │   ├── lan-scanner/             # App 11  v0.1.1
-│   ├── tester/                  # App 13
+│   ├── tester/                  # App 13  v0.1.0 (Python)
 │   ├── ncir_thermometer/        # App 15  v0.2.0
 │   └── stellar-map/             # App 16  v0.1.10
 ├── shared/
@@ -112,7 +112,7 @@ cardputerzero-apps/
 │   ├── mlx90614/                # NCIR readings received from CoreS3 (App 15)
 │   ├── star_catalog/            # star catalog and projection (App 16)
 │   ├── compass/                 # heading (BMM150 etc.)
-│   ├── cores3_bridge/           # USB CDC link to the CoreS3 front end
+│   ├── cores3_bridge/           # Link to the CoreS3 front end (USB CDC or BLE)
 │   ├── lora_sx1262/             # SX1262 LoRa driver (planned)
 │   ├── nfc_st25r3916/           # ST25R3916 NFC driver (planned)
 │   ├── rf_cc1101/               # CC1101 Sub-GHz driver (planned)

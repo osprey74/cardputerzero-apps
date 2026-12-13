@@ -1,6 +1,6 @@
 # cores3_bridge
 
-CoreS3 入力フロントエンド（`firmware/cores3-frontend/`）が USB CDC で送る JSON
+CoreS3 入力フロントエンド（`firmware/cores3-frontend/`）が USB CDC と BLE で送る JSON
 テレメトリを受信し、機種非依存のデータモデルに変換する Python ライブラリ。
 HANDOFF §1.6.1 の「CoreS3 経由（第一推奨）」経路の受信側にあたる。
 
@@ -15,6 +15,7 @@ HANDOFF §1.6.1 の「CoreS3 経由（第一推奨）」経路の受信側にあ
 | `models.py` | `Battery`/`Power`/`Temp`/`Encoder`/`Frame`/`LogLine` データクラス | 標準ライブラリのみ |
 | `parse.py` | 1 行 → `Frame`/`LogLine` 変換・`nan`/`inf` の null 化 | 標準ライブラリのみ |
 | `reader.py` | `CoreS3Reader`（シリアル読出し） | `pyserial` |
+| `link.py` | `CoreS3Link`（背景スレッドで USB か BLE のどちらかを読む・自動再接続）／`LineAssembler`／`choose_transport` | `pyserial`・`bleak`（ある方だけ使う） |
 | `cli.py` | サマリ表示 / `--json` 中継 / `--watch` ライブ監視 | `pyserial` |
 | `tests/` | パーサ・モデルの単体テスト（実機・pyserial 不要） | （任意で pytest） |
 
@@ -34,6 +35,25 @@ with CoreS3Reader() as rd:            # 既定ポート: Windows=COM5 / 他=/dev
         if f.ina:
             print("V", f.ina.v, "I", f.ina.i, "P", f.ina.p)
 ```
+
+USB と BLE を自動で切り替えて受ける（アプリ向け・2026-12-13 追加）:
+
+```python
+from cores3_bridge import CoreS3Link      # shared/ を import パスに足した場合
+
+link = CoreS3Link(mode="auto").start()     # auto / usb / ble
+for ts, frame in link.drain():             # 前回から届いた (time.time(), Frame)
+    ...
+link.status()   # {"state", "transport", "detail", "error", "frames"}
+link.close()    # BLE は切断してから終える
+```
+
+- `auto`: `/dev/ttyACM*` があれば USB、無ければ BLE（名前 `CZ-FRONT`・NUS の TX 通知）。BLE で受けている間に
+  USB が現れたら USB へ移る。USB を抜くと BLE に戻る。
+- 両方を同時には読まない（CoreS3 を CardputerZero の USB につないでいる間は BLE が不安定だったため・HANDOFF §9.1）。
+- 1 つの CoreS3 を読む受信口は 1 つにする。INA226・NCIR・エンコーダの値は同じ `Frame` から取り出す
+  （エンコーダは `input_encoder.EncoderAccumulator` に `frame.encoders` を渡す）。
+- 受信だけの確認: `cd shared && python3 -m cores3_bridge.link --mode ble --seconds 20`
 
 CLI:
 
@@ -67,13 +87,15 @@ python -m shared.cores3_bridge.cli --port /dev/ttyACM0
 
 ```sh
 python shared/cores3_bridge/tests/test_parse.py     # pytest 無しでも走る簡易ランナー
+python shared/cores3_bridge/tests/test_link.py      # 経路の選び方・BLE の行の組み立て
 # または
 python -m pytest shared/cores3_bridge/tests
 ```
 
 ## 依存
 
-- `pyserial`（`reader.py`/`cli.py` のみ。パース層・テストには不要）
+- `pyserial`（`reader.py`/`cli.py`、`link.py` の USB 経路。パース層・テストには不要）
+- `bleak`（`link.py` の BLE 経路。CardputerZero では apt の `python3-bleak`）
 
 ## 関連
 

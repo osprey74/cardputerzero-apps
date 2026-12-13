@@ -37,7 +37,7 @@ M5Stack CardputerZero 向けに開発するアプリ群のモノレポ。方針�
 | 09 | `nfc-lora-auth` | ★★☆☆☆ | NFC × LoRa オフグリッド認証 PoC（研究・学習用途） | 未着手 |
 | 10 | `sdr-receiver` | ★★★★☆ | RTL-SDR V4 による広帯域受信（旧 App12 統合・BCL ログモード） | 0.4.1 受信と SCOPE を移植・Python・実機で FM 受信と試聴を確認（2026-12-07・288kHz で読む・音声は pacat で PipeWire へ）。CoreS3 経由の Chain Encoder 操作を追加（実機で確認）。15m ワイヤーで短波を試聴（6170kHz・2026-12-07）。自動ゲインで入口が飽和するため G キーでゲインを切り替え、AM の既定は 43.9dB（0.3.1）。既知局リストから選局・局名表示（0.4.0）。BCL ログは uConsole 版（`bcl_log/`）のみ |
 | 11 | `lan-scanner` | ★★★★☆ | 接続中サブネットの機器発見・ポート確認 | 0.1.1 実装済み・Python |
-| 13 | `tester` | ★★★★☆ | INA226 DC 電圧/電流テスター (Grove I2C) | ほぼ未着手 |
+| 13 | `tester` | ★★★★☆ | INA226 DC 電圧/電流テスター（CoreS3 の Port A に挿し USB か BLE で受信） | 0.1.0 実装済み・Python・実機に導入し BLE と USB の両方で測定を確認（2026-12-13）。ノブ操作・導通チェック・CSV 記録・抜き差しでの経路の自動切り替えも確認 |
 | 14 | `qr-toolkit` | ★★★★☆ | IMX219 カメラによる QR 読取・解析・構造学習（標準版限定） | 未着手（フォルダ未作成） |
 | 15 | `ncir_thermometer` | ★★★☆☆ | MLX90614 非接触温度センサ（CoreS3 の Port A に挿し USB で受信 / 業務点検・PC サーマル・料理補助） | 0.2.0 実装済み・Python・実機で CoreS3 経由の表示を確認（2026-11-28） |
 | 16 | `stellar-map` | ★★★☆☆ | オフライン星座盤（Skyfield＋HYG／内蔵 RTC・GNSS・NTP／HDMI プラネタリウム） | 0.1.10 実装済み・Python・実機で動作確認（HDMI 自動切替・LCD の明るさとラベル調整 2026-11-28）。CoreS3 経由の Chain Encoder 操作を追加（2026-11-30・実機で確認・素早い押下は CoreS3 FW 0.8.0 で対応） |
@@ -63,7 +63,7 @@ cardputerzero-apps/
 │   ├── nfc-lora-auth/           # App09（空）
 │   ├── sdr-receiver/            # App10 0.4.1 受信と SCOPE（Python・src/）＋uConsole 版 BCL ログ（bcl_log/）
 │   ├── lan-scanner/             # App11 0.1.1（Python・data/oui.tsv.gz）
-│   ├── tester/                  # App13
+│   ├── tester/                  # App13 0.1.0（Python・CoreS3 経由の INA226・USB／BLE）
 │   ├── ncir_thermometer/        # App15 0.2.0（Python・fb UI。PC 用 PoC thermometer_poc.py も残す）
 │   └── stellar-map/             # App16 0.1.10（Python サイドカー＋fb UI＋HDMI 表示）
 ├── shared/
@@ -72,7 +72,7 @@ cardputerzero-apps/
 │   ├── mlx90614/                # NCIR（App15）の値の受信（CoreS3 経由・デモ）
 │   ├── star_catalog/            # App16 の星表と投影
 │   ├── compass/                 # 方位（BMM150 等）
-│   ├── cores3_bridge/           # CoreS3 フロントエンドとの USB CDC 連携
+│   ├── cores3_bridge/           # CoreS3 フロントエンドからの受信（USB CDC／BLE・link.py で自動切替）
 │   ├── lora_sx1262/             # SX1262 共通ドライバ（空）
 │   ├── nfc_st25r3916/           # ST25R3916 共通ドライバ（空）
 │   ├── rf_cc1101/               # CC1101 共通ドライバ（空）
@@ -87,7 +87,7 @@ cardputerzero-apps/
 
 ## 技術スタック
 
-- **言語**: 方針は Rust 第一・C フォールバック（HANDOFF §2.7.6）。ただし開発機にも実機にも aarch64 Linux 向けの Rust ビルド環境がまだ無く、**実装済みのアプリ（App01・02・05・07・10・11・15・16）はすべて Python**（2026-11-19 総司様の判断で例外として記録）。依存は、実績のあるライブラリなら追加してよい（2026-12-09 総司様の判断で「工場出荷イメージにあるものだけ」の方針を解除）。入れるときは Debian の公式パッケージ（apt）を優先し、`apt-get -s install` の試算でカメラ関連が巻き込まれないことを確かめる。これまでの追加は App10 の `librtlsdr0`・`rtl-sdr`、CoreS3 の BLE 試作用の `python3-bleak`
+- **言語**: 方針は Rust 第一・C フォールバック（HANDOFF §2.7.6）。ただし開発機にも実機にも aarch64 Linux 向けの Rust ビルド環境がまだ無く、**実装済みのアプリ（App01・02・05・07・10・11・13・15・16）はすべて Python**（2026-11-19 総司様の判断で例外として記録）。依存は、実績のあるライブラリなら追加してよい（2026-12-09 総司様の判断で「工場出荷イメージにあるものだけ」の方針を解除）。入れるときは Debian の公式パッケージ（apt）を優先し、`apt-get -s install` の試算でカメラ関連が巻き込まれないことを確かめる。これまでの追加は App10 の `librtlsdr0`・`rtl-sdr`、CoreS3 の BLE 試作用の `python3-bleak`
 - **UI**: LVGL・SDL2 は使わない。LCD は `/dev/fb0` へ直接描画（320×170・RGB565）、キーボードは evdev（`tca8418c`）を直接読む（HANDOFF §4.2.1）。共通部品は `shared/fb_ui`（日本語は Noto Sans CJK・F/X/C/Z の単独押しもカーソル扱い）。標準ランチャー自体は LVGL 製
 - **ランタイム**: `legacy-deb-only`（単体起動。`lvgl-dlopen` は不採用）。登録は `/usr/share/APPLaunch/applications/<name>.desktop`
 - **パッケージ**: `scripts/pack_deb.sh apps/<app>` で `.deb` を作る（`packaging/{meta.env,build.sh,stage.sh,launcher.sh,postinst}`）。開発機に `dpkg-deb` が無いため実機上で実行する。czdev CLI（CardputerZero-AppBuilder）は使っていない

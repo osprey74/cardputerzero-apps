@@ -10,11 +10,13 @@ from __future__ import annotations
 from .models import Accel, Battery, Encoder, Frame, LogLine, Mag, Power, Temp
 from .parse import parse_line, sanitize_json_line
 from .reader import CoreS3Reader, default_port
+from .link import CoreS3Link, LineAssembler, choose_transport, find_usb_port
 
 __all__ = [
     "Accel", "Battery", "Encoder", "Frame", "LogLine", "Mag", "Power", "Temp",
     "parse_line", "sanitize_json_line",
     "CoreS3Reader", "default_port",
+    "CoreS3Link", "LineAssembler", "choose_transport", "find_usb_port",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
