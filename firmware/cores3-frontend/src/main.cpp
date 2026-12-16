@@ -198,7 +198,7 @@ static uint8_t g_enc_uid[ENC_MAX + 1][4] = {{0}};
 static bool    g_enc_uid_ok[ENC_MAX + 1] = {false};
 static int8_t  g_enc_ident[ENC_MAX + 1]  = {-1};  // ENC_IDENTITY index / -1=unknown
 
-#define FW_VERSION "0.10.0"   // 指示の受け口 (USB の行・BLE の NUS RX)・平均化の切替・突入電流の記録・LED・ブザー
+#define FW_VERSION "0.10.1"   // 0.10.1: INA226 の挿し直しで消えた校正値を書き直す。0.10.0: 指示の受け口 (USB の行・BLE の NUS RX)・平均化の切替・突入電流の記録・LED・ブザー
 // 0.9.3-ble: 送信出力を技適の範囲に下げる (BLE 0dBm・Wi-Fi 5dBm)
 // 0.9.2-ble: USB の送信領域を 4096 バイトに (0.9.1 で USB の行が 255 文字前後で切れた不具合の修正)
 // 0.9.1-ble: USB を読まれていなくても書き込みで待たない (Serial.setTxTimeoutMs(0))
@@ -2034,7 +2034,17 @@ void loop() {
   const bool cap_busy = capActive();
   g_r.ina_v = g_r.ina_i = g_r.ina_p = NAN;
   uint16_t raw;
-  if (!cap_busy) {
+  // 動かしたままユニットを挿し直すと、INA226 側の校正値 (CAL) が 0 に戻り、電圧は出るのに電流と電力だけが
+  // 0 になる。毎回 CAL を読み戻し、違っていたら設定と CAL を書き直す (0.10.1〜)。書き直した直後は変換が
+  // 済んでいないので、数回は値を送らない。
+  static uint8_t ina_settle = 0;
+  if (!cap_busy && readWord16(INA226_ADDR, INA_REG_CAL, raw) && raw != INA226_UNITS[g_ina_unit].cal) {
+    ina226Init();
+    ina_settle = 3;
+  }
+  if (ina_settle > 0) {
+    ina_settle--;
+  } else if (!cap_busy) {
     if (readWord16(INA226_ADDR, INA_REG_BUS_V, raw))   g_r.ina_v = raw * 0.00125f;             // 1.25mV/bit
     if (readWord16(INA226_ADDR, INA_REG_CURRENT, raw)) g_r.ina_i = int16_t(raw) * INA226_UNITS[g_ina_unit].current_lsb;  // 符号付き
     if (readWord16(INA226_ADDR, INA_REG_POWER, raw))   g_r.ina_p = raw * INA226_UNITS[g_ina_unit].power_lsb;   // 符号なし
